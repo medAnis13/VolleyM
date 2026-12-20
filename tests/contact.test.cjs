@@ -93,10 +93,10 @@ test("Espace et Z déclenchent un seul saut dans les deux ordres", () => {
       match(`
    phase="play"
    Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
-   press("${first}");simulate(${ms}/1000)
-   press("${first === "z" ? " " : "z"}")
+   press("${first}")
    let jumps=0,spikes=0
    for(let j=0;j<390;j++){
+     if(j===Math.round(${ms}/1000/tick))press("${first === "z" ? " " : "z"}")
      const wasUp=team[0].h>0,old=impact
      step(tick)
      if(!wasUp&&team[0].h>0)jumps++
@@ -160,5 +160,60 @@ test("Sur une balle trop basse, Z sauve l'échange en manchette", () => {
  for(let j=0;j<80&&ball.last;j++)step(tick)
  assert.equal(team[0].hit,"pass")
  assert.ok(touches(team[0]))
+ `);
+});
+test("Services et manchettes montent au-dessus des joueurs, sous le score", () => {
+  match(`
+ for(const i of [0,1])for(const serving of [true,false]){
+   restart();setup(i)
+   if(serving){
+     serve()
+     for(let j=0;j<120&&phase==="toss";j++)step(tick)
+   }else{
+     phase="play";ball.y=520;strike(team[i],false)
+   }
+   assert.ok(ball.vy<0)
+   while(ball.vy<0)advance(tick)
+   assert.ok(ball.y>130&&ball.y<170)
+   assert.ok(Math.abs(ball.y-(serving?164:143))<1)
+ }
+ `);
+});
+test("Chaque smash descend dès la paume et franchit le filet, même en visant court", () => {
+  match(`
+ for(const i of [0,1])for(const fire of [false,true])for(const aim of [-1,0,1]){
+  for(const [x,y] of [[320,202],[460,275],[570,318]]){
+    restart();phase="play"
+    Math.random=()=>aim===-1?.99:.1
+    if(aim)keys.add(aim<0?"arrowleft":"arrowright")
+    team[i].charge=fire?1:0
+    Object.assign(ball,{x:i?1280-x:x,y})
+    strike(team[i],true)
+    assert.equal(team[i].hit,"spike")
+    assert.ok(ball.vy>0)
+    let crossed=false
+    while(ball.y<ground){
+      const previous=ball.y
+      advance(tick)
+      assert.ok(ball.y>previous)
+      if(Math.abs(ball.x-640)<3){
+        crossed=true;assert.ok(ball.y+radius<383)
+      }
+    }
+    assert.ok(crossed)
+    assert.ok(ball.x>40&&ball.x<1240)
+  }
+ }
+ `);
+});
+test("Une balle sous la bande du filet appelle une manchette, pas un smash montant", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:490,y:389,vx:-380,vy:350,last:1})
+ press("z")
+ assert.ok(team[0].rescue)
+ for(let j=0;j<110&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"pass")
+ assert.ok(ball.vy<0)
  `);
 });

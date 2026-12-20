@@ -241,11 +241,6 @@ function armAngle(p) {
       p.angle * (1 - smooth((0.27 - p.pose) / 0.09)) -
       0.34 * Math.sin((Math.PI * p.pose) / 0.27)
     );
-  if (p.approach && p.h)
-    return (
-      p.approach.angle -
-      (p.approach.angle + 0.94) * smooth((p.until - 0.012) / 0.165)
-    );
   return p.h
     ? p.follow
       ? 0.94
@@ -310,15 +305,15 @@ function prepareAttack(p, smash) {
   for (let time = 0.055; time < 1.85; time += 1 / 120) {
     const y = ball.y + ball.vy * time + (gravity * time * time) / 2;
     if (ball.vy + gravity * time < 12) continue;
-    if (y > 431) break;
-    // On a low, fast return rotate the same hitting arm farther forward.
-    const height = Math.max(48, 409 - y);
-    const angle = y <= 361 ? 0 : 0.625 + Math.asin((y - 397) / 61.4);
-    const reach = 20 + 61.4 * Math.cos(angle - 0.625);
-    const x = ball.x + ball.vx * time - reach;
-    if (x < 35 || x > 548 || height > 207) continue;
+    if (y > 348) break;
+    const height = 409 - y;
+    const contact = ball.x + ball.vx * time;
+    const x = contact - facing(p) * 70;
+    const position = p.i ? 1280 - x : x;
+    if (position < 35 || position > 548 || height > 228) continue;
+    if (!spikePath(contact, y, p.i && p.charge >= 1, p.i ? 75 : 1205)) continue;
     const distance = Math.abs(x - p.x);
-    if (distance > 960 * Math.max(0, time - 0.04) + 9) continue;
+    if (distance > (p.i ? 420 : 960) * Math.max(0, time - 0.04) + 9) continue;
     let air = Math.min(time, 0.94 * Math.sqrt((2 * height) / jumpG));
     if (
       time > 0.19 &&
@@ -328,18 +323,17 @@ function prepareAttack(p, smash) {
     const speed = height / air + (jumpG * air) / 2;
     if (speed > 840) continue;
     const score =
-      angle * 60 +
-      (distance / time) * 0.14 +
-      Math.abs(height - 112) +
-      Math.max(0, x - 475) * 0.85;
+      (distance / time) * 0.06 +
+      Math.abs(height - 193) +
+      Math.max(0, Math.abs(contact - 640) - 210) * 0.35;
     if (score < cost) {
       cost = score;
-      best = { x, time, left: time - air, speed, angle };
+      best = { x, time, left: time - air, speed };
     }
   }
   p.approach = best;
   // Low balls can still be saved by a forearm pass.
-  if (!best) p.rescue = true;
+  if (!best && !p.i) p.rescue = true;
 }
 function move(p, dt, receiving) {
   const ai = p.i;
@@ -432,32 +426,54 @@ function advance(dt) {
   }
 }
 
+// Vertical coordinates grow downwards. A spike starts with a fraction of
+// the total drop already supplied by its launch velocity, then gravity adds the rest.
+function spikePath(x, y, fire, aim) {
+  const drop = ground - y;
+  const clearance = 356 - y;
+  if (clearance <= 0) return null;
+  const fraction = fire ? 0.42 : 0.27;
+  const time = Math.sqrt((2 * drop * (1 - fraction)) / gravity);
+  // Solve drop*(fraction*f + (1-fraction)*f²) = clearance at the net.
+  // A deep contact may require a deeper landing than the requested aim.
+  const f =
+    (Math.sqrt(fraction ** 2 + (4 * (1 - fraction) * clearance) / drop) -
+      fraction) /
+    (2 * (1 - fraction));
+  const sign = Math.sign(640 - x);
+  const limit = x + (640 - x) / f;
+  const target = sign > 0 ? Math.max(aim, limit) : Math.min(aim, limit);
+  if (target < 60 || target > 1220) return null;
+  return { target, time };
+}
 function strike(p, smash) {
   const serving = phase === "toss";
   const b = ball,
     i = p.i,
     fire = i && smash && p.charge >= 1;
-  const target = i
+  let target = i
     ? 145 + Math.random() * 372
     : direction()
       ? 955 + direction() * 205
       : team[1].x > 965
         ? 805
         : 1080;
-  let t = smash ? (fire ? 0.82 : 0.97) : 1.57;
-  // Allow enough height to clear the tape on long shots.
-  const f = (640 - b.x) / (target - b.x);
-  if (f > 0 && f < 1 && b.y > 180)
-    t = Math.max(
-      t,
-      Math.sqrt(
-        Math.max(
-          0,
-          (2 * (b.y + (ground - b.y) * f - 351)) / (gravity * f * (1 - f)),
-        ),
-      ),
-    );
-  t = Math.min(t, 1.76);
+  let t;
+  if (smash) {
+    const path = spikePath(b.x, b.y, fire, target);
+    if (!path) return;
+    target = path.target;
+    t = path.time;
+  } else {
+    // Keep the apex below the scoreboard, independent of the contact height.
+    const apex = serving ? 164 : 143;
+    const rise = Math.sqrt((2 * (b.y - apex)) / gravity);
+    const fall = Math.sqrt((2 * (ground - apex)) / gravity);
+    t = rise + fall;
+    // Cross the net before the receiver needs to jump.
+    const depth = Math.abs(640 - b.x) * 0.58;
+    target = i ? Math.min(target, 640 - depth) : Math.max(target, 640 + depth);
+  }
   Object.assign(b, {
     vx: (target - b.x) / t,
     vy: (ground - b.y) / t - (gravity * t) / 2,
@@ -499,7 +515,7 @@ function strike(p, smash) {
     team[1].think = 0.22 + Math.random() * 0.2;
     team[1].aim = target + 62 + (Math.random() - 0.5) * (serving ? 36 : 132);
     team[1].jumped = false;
-    team[1].attack = Math.random() < 0.54 || team[1].charge === 1;
+    team[1].attack = !smash && (Math.random() < 0.54 || team[1].charge === 1);
   }
 }
 function point(i) {
@@ -574,24 +590,9 @@ function step(dt) {
   }
   ai.think -= dt;
   const incoming = b.last === 0;
-  if (
-    incoming &&
-    ai.attack &&
-    !ai.jumped &&
-    ai.think <= 0 &&
-    intercept(ai, false) < 0.555 &&
-    b.y < 359 &&
-    !ai.h
-  ) {
-    ai.vy = 595;
-    ai.swing = 0.85;
+  if (incoming && ai.attack && !ai.jumped && ai.think <= 0 && !ai.h) {
     ai.jumped = true;
-  }
-  if (incoming && ai.attack && !ai.jumped && !b.gust)
-    ai.aim = footTarget(ai, intercept(ai, false) - 0.43);
-  if (incoming && ai.h && ai.swing) {
-    const t = intercept(ai, true);
-    if (Number.isFinite(t) && !b.gust) ai.aim = footTarget(ai, t);
+    prepareAttack(ai, true);
   }
   if (!incoming && keys.has("z") && !you.swing && !you.h)
     prepareAttack(you, true);
