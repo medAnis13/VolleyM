@@ -418,3 +418,25 @@ test("La paume de Sora suit le bras droit pendant l'armement puis au contact", (
  assert.ok(touches(p))
  `);
 });
+
+test("Le ballon reste sur la paume pendant la respiration et part sans décalage", () => {
+  match(`
+  for (const i of [0, 1]) {
+    const p = team[i];
+    for (let j = 0; j < 24; j++) {
+      clock = j * Math.PI / 36;
+      setup(i);
+      step(tick);
+      const palmY = floor - (i ? 190 : 191) * scale * idleStretch(p);
+      assert.ok(Math.abs((ball.x - p.x) * facing(p) - 43) < 2);
+      assert.ok(Math.abs(ball.y + radius - palmY - 3) < 0.01);
+      const {x, y} = ball;
+      serve();
+      assert.equal(ball.x, x);
+      assert.equal(ball.y, y);
+      for (let k = 0; k < 120 && phase === "toss"; k++) step(tick);
+      assert.equal(phase, "play");
+      assert.ok(touches(p));
+    }
+  }`);
+});

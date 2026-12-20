@@ -529,15 +529,22 @@ const smooth = (x) => {
 };
 const approach = (a, b, d) => a + clamp(b - a, -d, d);
 const breath = (p) => Math.sin(clock * 3 + p.i) * 2;
+const idleStretch = (p) => 1 - breath(p) / 127;
 function held(p) {
-  return { x: p.x + facing(p) * 58, y: floor - 92 + breath(p) };
+  // Palm centres in the standing sprites, relative to their shared foot anchor.
+  const [x, y] = p.i ? [282, 306] : [279, 305];
+  return {
+    x: p.x + facing(p) * (x - 176) * scale,
+    y: floor + (y - 496) * scale * idleStretch(p) - (radius - 3),
+  };
 }
 function serve() {
   phase = "toss";
   delay = 0.32;
   $("#serve").hidden = true;
   Object.assign(ball, held(team[server]), {
-    vx: facing(team[server]) * 49,
+    // Meet the extended forearms on the way down, about 0.37 s later.
+    vx: facing(team[server]) * 91,
     vy: -155,
   });
 }
@@ -1496,7 +1503,7 @@ function athlete(p) {
   if (frame === 0)
     c.scale(
       1,
-      1 - breath(p) / 127 - 0.12 * Math.sin((Math.PI * p.land) / 0.16),
+      idleStretch(p) - 0.12 * Math.sin((Math.PI * p.land) / 0.16),
     );
   if (frame === 1) {
     const angle = -0.23 * (cycle + 1);
