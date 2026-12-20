@@ -1,10 +1,10 @@
 # Astra — VolleyM
 
-Duel de volley en 7 points sur la côte japonaise. Sora joue à gauche contre Ren. Le vainqueur de chaque échange sert. La partie se joue sur un axe, avec un terrain en perspective, des sprites animés et des effets de profondeur en Canvas 2D.
+Duel de volley en 7 points sur la côte japonaise. Sora joue à gauche contre Ren. Le vainqueur de chaque échange sert. La partie se joue sur un axe, avec un terrain en perspective, des personnages articulés sur Canvas 2D et un décor animé avec PixiJS et WebGL.
 
 ## Lancer le jeu
 
-Ouvrir `index.html` dans un navigateur moderne ou démarrer un serveur dans ce dossier avec `python3 -m http.server 3000`, puis ouvrir [localhost](http://localhost:3000). Aucune compilation nécessaire. Sur téléphone, privilégier le mode paysage.
+Pour profiter du décor WebGL et des pistes instrumentales, démarrer un serveur dans ce dossier avec `python3 -m http.server 3000`, puis ouvrir [localhost](http://localhost:3000). Aucune compilation nécessaire. En ouvrant directement `index.html`, le jeu utilise le décor Canvas 2D et la musique synthétique de secours. Sur téléphone, privilégier le mode paysage.
 
 | Touche | Action |
 | --- | --- |
@@ -55,12 +55,23 @@ Chaque renvoi fait progresser l’échange. Le service ne compte pas. La vitesse
 
 Les smashs et les pouvoirs déclenchent un zoom qui suit le ballon. Pour désactiver les zooms et alléger les effets, active la réduction des animations dans ton système puis recharge le jeu. Canvas affiche une sphère en rotation avec un éclairage fixe et une ombre au sol.
 
+## Direction artistique
+
+- La lumière progresse avec le total des points, de l’après-midi au crépuscule. La tempête se superpose à ce cycle pendant les longs échanges.
+- Le faucon de Sora et le renard de Ren apparaissent sur les frappes élémentaires. Ouvre **Pause → Esprits élémentaires** pour voir aussi l’ours de Terre et le loup de Foudre, réservés à de futurs joueurs.
+- Les portraits expriment huit émotions par joueur. Le bilan affiche tes pouvoirs, tes smashs parfaits et tes sauvetages héroïques, le record de renvois et la durée cumulée des échanges, hors pauses et réactions. **Revanche** remet les statistiques à zéro.
+- `scenery.js` gère les plans du paysage, le mouvement de l’eau, les effets de lumière et les particules. `art.js` gère les portraits, les esprits et les détails du terrain. Le jeu adapte la résolution aux petits écrans et peut revenir au rendu Canvas en cas de ralentissements prolongés ou de perte du contexte WebGL.
+
 ## Tests
 
 Avec Node.js 20 ou plus récent, lancer `node --test tests/contact.test.cjs`. Les tests exécutent la physique du jeu sans dépendance externe. Le pas fixe de 1/240 s est indépendant de la fréquence d’affichage.
 
+Pour les tests navigateur, installer Playwright et Chromium, puis lancer `node --test tests/browser.cjs` pendant que le serveur tourne. Les variables `ASTRA_URL` et `CHROMIUM` permettent de changer le serveur et le chemin de l’exécutable. Les deux scénarios vérifient le rendu WebGL, le secours Canvas, le tactile, le son, les menus et la revanche.
+
 ## Création
 
-Le décor et les poses originales ont été générés avec un outil de création d’images. Le jeu anime les poses, les vêtements, les reflets marins et les pétales. La musique originale est synthétisée en direct avec Web Audio et démarre au premier service. Le bouton haut-parleur coupe aussi les bruitages.
+Le décor et les poses originales ont été générés avec un outil de création d’images. Le jeu anime les poses, les vêtements, les reflets marins et les pétales. La musique originale démarre au premier service. Les cinq pistes synchronisées et le thème de victoire ont été enregistrés avec FluidSynth et la banque TimGM6mb de Tim Brechbill. Les fichiers MP3 sont lus par Web Audio. Les sons du terrain et de la nature sont synthétisés en direct dans `sound.js`. Le bouton haut-parleur coupe aussi les bruitages.
 
 Police Kanit ExtraBold Italic distribuée sous [SIL Open Font License](OFL.txt).
+
+PixiJS 7.4.3 est fourni localement sous [licence MIT](vendor/PIXI-LICENSE).

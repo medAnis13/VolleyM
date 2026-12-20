@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s),
-  canvas = $("canvas"),
+  canvas = $("#game"),
   c = canvas.getContext("2d");
 const bg = new Image(),
   sheet = new Image(),
@@ -32,6 +32,8 @@ const player = (i) => ({
   run: 0,
   v: 0,
   stride: 0,
+  brake: 0,
+  gaze: 0,
   until: 1,
   reach: false,
   buffer: 0,
@@ -60,10 +62,14 @@ let team = [player(0), player(1)],
   particles = [],
   trail = [],
   notice = "";
+let stats,
+  daylight = 0,
+  tape = 0,
+  ensemble = null;
 const shots = [];
 let lastTap = null;
 function cinematic(kind) {
-  shots.push({ kind, x: ball.x, y: ball.y, age: 0 });
+  shots.push({ kind, owner: ball.last, x: ball.x, y: ball.y, age: 0 });
 }
 // Skill timing uses the simulation clock, so the cues follow slow motion.
 let rally = 0,
@@ -355,8 +361,19 @@ function setup(i) {
   $("#serve").hidden = !!i;
 }
 function restart() {
+  stats = {
+    time: 0,
+    longest: 0,
+    wind: 0,
+    perfect: 0,
+    hero: 0,
+    streak: 0,
+    last: -1,
+  };
+  daylight = tape = 0;
   team = [player(0), player(1)];
   setup(0);
+  $("#intro").hidden = false;
   panel(false);
   score();
 }
@@ -381,7 +398,9 @@ function panel(show) {
     ? "Sora   " + team[0].score + " — " + team[1].score + "   Ren"
     : "A pour réceptionner · A × 2 pour plonger<br>Z pour smasher · Z × 2 pour le vent à jauge pleine<br>Maintiens Z pour charger · Z puis A pour feinter<br>Espace pour sauter ou contrer près du filet<br>Vise avec ← et →<br><strong>Au cercle doré</strong>, appuie sur A ou relâche Z.<br>Une réception parfaite renforce le prochain smash.";
   $("#resume").hidden = end;
-  $("#reset").textContent = end ? "Rejouer" : "Recommencer";
+  $("#reset").textContent = end ? "Revanche" : "Recommencer";
+  if (typeof card === "function") card(end);
+  ensemble?.update(phase, paused, stage(), intensity(), false);
 }
 $("#resume").onclick = () => panel(false);
 $("#reset").onclick = restart;
@@ -456,6 +475,8 @@ function activateWind(p) {
   ) {
     p.charge = 0;
     ball.magic = true;
+    stats.wind++;
+    ensemble?.effect("wind");
     cinematic("wind");
     const remaining =
       (Math.sqrt(ball.vy ** 2 + 2 * gravity * (ground - ball.y)) - ball.vy) /
@@ -528,7 +549,9 @@ const smooth = (x) => {
   return x * x * (3 - 2 * x);
 };
 const approach = (a, b, d) => a + clamp(b - a, -d, d);
-const breath = (p) => Math.sin(clock * 3 + p.i) * 2;
+const breath = (p) =>
+  Math.sin(clock * 3 + elapsed * intensity() * 1.8 + p.i) *
+  (2 + intensity() * 2);
 const idleStretch = (p) => 1 - breath(p) / 127;
 function held(p) {
   // Palm centres in the standing sprites, relative to their shared foot anchor.
@@ -539,6 +562,7 @@ function held(p) {
   };
 }
 function serve() {
+  $("#intro").hidden = true;
   phase = "toss";
   delay = 0.32;
   $("#serve").hidden = true;
@@ -706,6 +730,7 @@ function startDive(p) {
     recovery: 0,
     hero: Math.abs(target - p.x) > 175 || time < 0.29,
   };
+  ensemble?.effect("slide");
   tone(360, 0.18, 0.045, "triangle", 90);
 }
 function diveLift(d) {
@@ -829,7 +854,9 @@ function move(p, dt, receiving) {
   const wasUp = p.h > 0;
   p.h = Math.max(0, p.h + p.vy * dt - (jumpG * dt * dt) / 2);
   p.vy = p.h ? p.vy - jumpG * dt : 0;
+  if (!wasUp && p.h) ensemble?.effect("jump");
   if (wasUp && !p.h) {
+    ensemble?.effect("shoe");
     p.guard = p.tip = false;
     p.land = 0.16;
     p.follow = false;
@@ -873,8 +900,16 @@ function move(p, dt, receiving) {
   );
   const old = p.x;
   p.x = clamp(p.x + dt * p.v, ai ? 696 : 35, ai ? 1245 : 584);
+  const previous = p.run,
+    stepIndex = Math.floor(p.stride / Math.PI);
   p.run = (p.x - old) / dt;
+  if (!p.h && Math.abs(previous) > 54 && Math.abs(p.run) <= 54) {
+    p.brake = 0.16;
+    ensemble?.effect("shoe");
+  }
   p.stride += Math.abs(p.x - old) / 31;
+  if (!p.h && Math.floor(p.stride / Math.PI) !== stepIndex)
+    ensemble?.effect("shoe");
   p.reach = !!(
     ready &&
     !p.h &&
@@ -1002,6 +1037,10 @@ function strike(p, smash, block = false) {
   p.pose = 0.27;
   p.hit = block ? "block" : tip ? "tip" : smash ? "spike" : "pass";
   if (!serving) rally++;
+  stats.longest = Math.max(stats.longest, rally);
+  if (perfect) stats.perfect++;
+  if (heroic) stats.hero++;
+  ensemble?.effect(fire ? "fire" : smash ? "palm" : "pass");
   if (!i) {
     if (block) announce("CONTRE !", "#94fff3");
     else if (tip) announce("FEINTE", "#94fff3");
@@ -1078,7 +1117,19 @@ function strike(p, smash, block = false) {
   }
 }
 function point(i) {
+  stats.streak = stats.last === i ? stats.streak + 1 : 1;
+  stats.last = i;
   team[i].score++;
+  document.querySelectorAll("b").forEach((el, j) => {
+    if (j === i && !reduced)
+      el.animate(
+        [
+          { transform: "scale(1.65)", color: colors[i] },
+          { transform: "scale(1)", color: "white" },
+        ],
+        { duration: 420 },
+      );
+  });
   score();
   server = i;
   phase = "point";
@@ -1095,6 +1146,27 @@ function point(i) {
 }
 function step(dt) {
   if (paused) return;
+  if (phase === "play" || phase === "toss") stats.time += dt;
+  daylight = approach(
+    daylight,
+    (team[0].score + team[1].score) / 12,
+    dt * 0.13,
+  );
+  tape = Math.max(0, tape - dt);
+  for (const p of team) {
+    p.brake = Math.max(0, p.brake - dt);
+    const angle = Math.atan2(
+      ball.y - (floor - p.h - 139),
+      Math.max(64, Math.abs(ball.x - p.x)),
+    );
+    p.gaze = approach(p.gaze, clamp(angle, -1, 0.44), dt * 4);
+  }
+  if (
+    rally >= 9 &&
+    Math.floor(elapsed / 2.5) !== Math.floor((elapsed + dt) / 2.5) &&
+    phase === "play"
+  )
+    ensemble?.effect("breath");
   weatherStep(dt);
   if (feedback) feedback.age += dt;
   for (const shot of shots) shot.age += dt;
@@ -1212,6 +1284,8 @@ function step(dt) {
       b.vy -= 1.36 * normal * ny;
       b.gust = 0;
       if (normal < -60) {
+        tape = 0.43;
+        ensemble?.effect("net");
         tone(155, 0.13, 0.09, "triangle", 70);
         trail = [];
       }
@@ -1279,6 +1353,13 @@ function court() {
   }
   line(620, 551, 659, 659, white, 5);
   line(657, 643, 548, 660, "#64383155", 10);
+  c.save();
+  if (tape && !reduced) {
+    const q = tape * Math.sin((0.43 - tape) * 46);
+    c.translate(639, 477);
+    c.transform(1, 0, q * 0.27, 1 - Math.abs(q) * 0.21, 0, 0);
+    c.translate(-639, -477);
+  }
   for (let j = 0; j <= 8; j++)
     line(616, 372 + j * 11, 660, 402 + j * 12, "#102038cf", 1.8);
   for (let j = 0; j <= 8; j++)
@@ -1293,6 +1374,7 @@ function court() {
   line(616, 460, 660, 498, white, 4);
   line(616, 372, 660, 402, "#15284b", 11);
   line(616, 371, 660, 401, "white", 8);
+  c.restore();
   for (const [x, y, z, w] of [
     [616, 372, 552, 10],
     [660, 402, 644, 16],
@@ -1340,7 +1422,10 @@ function drawReaction(p) {
   const settle = smooth((t - 0.72) / 0.22);
   const gesture = rise - settle;
   const hop = clamp((t - 0.16) / 0.34, 0, 1);
-  const lift = win && !reduced ? 4 * hop * (1 - hop) * 16 : 0;
+  const lift =
+    win && !reduced
+      ? 4 * hop * (1 - hop) * (stats.streak >= 3 ? 30 : p.i ? 21 : 15)
+      : 0;
   oval(p.x - 10, floor, 60 - lift * 0.55, 8, "#6b392e55");
   oval(p.x, floor, 40 - lift * 0.4, 5, "#54243455");
   c.save();
@@ -1355,7 +1440,7 @@ function drawReaction(p) {
     } else {
       // Lower the shoulders and breathe out while the feet stay planted.
       const slump = smooth(t / 0.46) - smooth((t - 0.63) / 0.37);
-      c.scale(1, 1 - 0.095 * slump);
+      c.scale(1, 1 - (rally >= 9 ? 0.18 : 0.095) * slump);
     }
   }
   c.translate(-anchor, -base);
@@ -1476,7 +1561,17 @@ function soraSpike(p, paint) {
   c.restore();
 }
 function athlete(p) {
-  if (phase === "point" && p.reaction > 0) return drawReaction(p);
+  if (phase === "point" && p.reaction > 0) {
+    if (team[server].score < 7 || delay > 0.55) return drawReaction(p);
+    c.save();
+    c.translate(p.x, floor);
+    c.scale(facing(p) * scale, scale);
+    const bow = Math.sin((Math.PI * delay) / 0.55);
+    c.transform(1, 0, -0.24 * bow, 1 - 0.23 * bow, 0, 0);
+    c.drawImage(sheet, 18, p.i * 512, 309, 504, -158, -496, 309, 504);
+    c.restore();
+    return;
+  }
   if (drawNetPlay(p)) return;
   if (p.dive && drawDive(p)) return;
   const i = p.i,
@@ -1491,6 +1586,7 @@ function athlete(p) {
     [1181, 349, 1354],
   ][frame];
   oval(p.x - 15, floor, 72 - p.h * 0.1, 9, "#6b392e55");
+  if (frame === 1 && runner.naturalWidth) return stridePose(p);
   oval(p.x, floor, 48, 5, "#54243455");
   c.save();
   c.translate(p.x, floor - p.h);
@@ -1498,13 +1594,28 @@ function athlete(p) {
     const kick = Math.sin((Math.PI * impact.age) / 0.26);
     c.transform(1, 0, s * 0.1 * kick, 1 - 0.08 * kick, 0, 0);
   }
+  if (frame === 0 && p.brake)
+    c.transform(
+      1,
+      0,
+      -s * 0.095 * Math.sin((Math.PI * p.brake) / 0.16),
+      1,
+      0,
+      0,
+    );
   c.scale(s * scale, scale);
   const cycle = Math.sin(p.stride);
-  if (frame === 0)
-    c.scale(
+  if (frame === 1)
+    c.transform(
       1,
-      idleStretch(p) - 0.12 * Math.sin((Math.PI * p.land) / 0.16),
+      0,
+      -0.055 * Math.cos(p.stride),
+      1 - 0.035 * Math.abs(cycle),
+      0,
+      0,
     );
+  if (frame === 0)
+    c.scale(1, idleStretch(p) - 0.12 * Math.sin((Math.PI * p.land) / 0.16));
   if (frame === 1) {
     const angle = -0.23 * (cycle + 1);
     const foot = 305 - 137 * Math.sin(angle) + 175 * Math.cos(angle);
@@ -1522,6 +1633,15 @@ function athlete(p) {
     c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
   }
   const articulated = (...parts) => drawJointed(paint, x, width, 504, ...parts);
+  if (frame === 3 && !p.guard && !p.tip) {
+    // Pivot the torso around the striking shoulder. Preserve the palm's contact frame.
+    const twist = 0.085 * smooth((p.until - 0.08) / 0.12) * smooth(p.h / 115);
+    if (!p.follow) {
+      c.translate(1374, 120);
+      c.rotate(twist);
+      c.translate(-1374, -120);
+    }
+  }
   if (frame === 3 && !i) soraSpike(p, paint);
   else if (frame === 3) {
     articulated(
@@ -1557,7 +1677,7 @@ function athlete(p) {
         "M566 375 L611 319 Q636 303 662 343 L625 391 L598 461 H494 V412Z",
         634,
         338,
-        -0.39 * (cycle + 1),
+        -0.39 * (cycle + 1) + 0.09 * Math.cos(p.stride),
       ],
       [
         "M380 118 H561 L542 185 L525 200 L454 249 H380Z",
@@ -1566,14 +1686,48 @@ function athlete(p) {
         -0.23 * (cycle + 1),
       ],
     );
-  } else if (!i) {
+  } else {
+    const look = p.gaze * 0.26;
+    c.save();
+    const neck = new Path2D(
+      "M107 48 H312 V201 L266 213 L218 172 L199 147 H107Z",
+    );
+    const rest = new Path2D();
+    rest.rect(18, 0, 309, 504);
+    rest.addPath(neck);
+    c.clip(rest, "evenodd");
+    const flutter =
+      (reduced ? 0 : 0.044 + 0.08 * weather + (ball.magic ? 0.06 : 0)) *
+      Math.sin(clock * 8 + i);
     articulated([
-      "M100 72 H196 L220 132 L183 156 H100Z",
-      190,
-      130,
-      0.09 * Math.sin(clock * 6),
+      "M102 199 L143 215 L129 245 L145 261 L102 263Z",
+      139,
+      230,
+      flutter,
     ]);
-  } else paint();
+    c.restore();
+    c.save();
+    c.translate(238, 176);
+    c.rotate(look);
+    c.translate(-238, -176);
+    c.save();
+    c.clip(neck);
+    if (!i)
+      articulated([
+        "M110 76 H195 L214 129 L183 154 H110Z",
+        190,
+        130,
+        (0.08 + 0.14 * weather) * Math.sin(clock * 6),
+      ]);
+    else paint();
+    c.restore();
+    if ((clock + p.i * 1.35) % 3.52 < 0.11) {
+      const y = i ? 130 : 131;
+      oval(264, y, 8, 6, "#efb182");
+      line(257, y, 270, y + 1, "#432132", 2.5);
+    }
+    c.restore();
+  }
   c.restore();
   if (phase === "serve") {
     const y = 411 + 3 * Math.sin(clock * 3 + i);
@@ -1677,7 +1831,21 @@ function camera() {
     weight += strength;
     amount = Math.max(amount, strength);
   }
-  if (!weight) return;
+  if (!weight) {
+    const p = team[phase === "point" ? server : 1 - ball.last];
+    const z =
+      phase === "point"
+        ? 0.115 * smooth(aftermath / 0.38) * smooth(delay / 0.43)
+        : phase === "play"
+          ? 0.028 + 0.032 * smooth(p.h / 165)
+          : 0;
+    c.translate(
+      -z * clamp(p.x + p.v * 0.14, 0, 1280),
+      -z * clamp(ball.y + 40, 0, 720),
+    );
+    c.scale(1 + z, 1 + z);
+    return;
+  }
   // Blend focal points when a power follows a smash, keeping the ball in frame.
   const pivotX = clamp((2 * cx) / weight - 640, 0, 1280);
   const pivotY = clamp((1.4 * cy) / weight - 144, 0, 720);
@@ -1915,9 +2083,10 @@ function rallyEffects() {
 }
 function rallyHud() {
   const pos = c.getTransform().transformPoint({ x: ball.x, y: ball.y });
-  if (pos.y < 330 && pos.x > 615 && pos.x < 1305) return;
+  if (pos.y / detail < 220 && pos.x / detail > 410 && pos.x / detail < 870)
+    return;
   c.save();
-  c.setTransform(1.5, 0, 0, 1.5, 0, 0);
+  c.setTransform(detail, 0, 0, detail, 0, 0);
   const p = team[0];
   if (rally >= 3 || finalRally) {
     const heat = intensity();
@@ -1970,6 +2139,7 @@ function rallyHud() {
     c.strokeStyle = "#0d2243";
     c.lineWidth = 6;
     c.lineJoin = "round";
+    ink(640, y - 10, feedback.text.length * 21 + 78, 50, "#0a1e39b2");
     c.strokeText(feedback.text, 640, y);
     label(feedback.text, 640, y, size, feedback.color);
   }
@@ -1977,9 +2147,10 @@ function rallyHud() {
 }
 
 function render() {
-  c.setTransform(1.5, 0, 0, 1.5, 0, 0);
+  c.setTransform(detail, 0, 0, detail, 0, 0);
+  c.clearRect(0, 0, 1280, 720);
   camera();
-  c.drawImage(bg, 0, 0, 1280, 720);
+  horizon();
   for (let j = 0; j < 35; j++) {
     const x = 537 + ((j * 73) % 220),
       y = 403 + ((j * 17) % 62);
@@ -2016,7 +2187,19 @@ function render() {
   }
   shockwaves();
   team.forEach(aura);
-  team.forEach(athlete);
+  summon();
+  for (const p of team) {
+    shadow(p);
+    c.save();
+    if (weather > 0.3 || ball.magic || daylight > 0.3) {
+      c.shadowColor = weather > 0.3 || ball.magic ? colors[p.i] : "#ffd694";
+      c.shadowBlur = 6 + weather * 6;
+      c.shadowOffsetX = daylight * 3;
+    }
+    athlete(p);
+    c.restore();
+    dust(p);
+  }
   energy();
   for (const a of particles)
     line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 6);
@@ -2026,6 +2209,14 @@ function render() {
         ((u + (reduced ? 0 : gustTime * 320) + clock * (27 + r * 11)) % 1340) -
         30,
       y = (v + clock * (13 + r * 4) + 19 * Math.sin(u + clock * 2)) % 720;
+    if (!reduced && phase === "play") {
+      const dx = x - ball.x,
+        dy = y - ball.y,
+        d = Math.hypot(dx, dy);
+      const force = smooth(1 - d / (ball.magic ? 210 : 108));
+      x += force * ball.vx * 0.052;
+      y += force * dy * 0.8;
+    }
     oval(
       x,
       y,
@@ -2037,8 +2228,12 @@ function render() {
   }
   if (phase === "play") rallyEffects();
   volleyball();
+  grass();
+  expressions();
+  cutIn();
   if (phase === "play") rallyHud();
   if (phase === "point" || (phase === "serve" && server)) {
+    ink(640, 245, phase === "point" ? 350 : 300, 76, "#102145c9");
     c.shadowBlur = 8;
     c.shadowColor = "#12294a";
     c.shadowOffsetY = 3;
@@ -2121,6 +2316,17 @@ function musicNote(freq, duration, volume, type, end, offset) {
 }
 function music() {
   if (!audio || audio.state !== "running" || paused) return;
+  if (
+    ensemble?.update(
+      phase,
+      paused,
+      stage(),
+      intensity(),
+      (phase === "point" && aftermath < 0.48 && stage() >= 2) ||
+        heartbeat > 0.48,
+    )
+  )
+    return;
   if (!musicBus) {
     musicBus = audio.createGain();
     musicBus.connect(audio.destination);
@@ -2163,8 +2369,15 @@ function music() {
   next = audio.currentTime + 0.245 - intensity() * 0.081;
 }
 $("#sound").onclick = async () => {
-  if (!audio) audio = new AudioContext();
-  else if (audio.state === "running") await audio.suspend();
+  if (!audio) {
+    if (!window.AudioContext) {
+      $("#sound").disabled = true;
+      return;
+    }
+    audio = new AudioContext();
+    if (typeof soundtrack === "function") ensemble = soundtrack(audio);
+    if (audio.state === "suspended") await audio.resume();
+  } else if (audio.state === "running") await audio.suspend();
   else await audio.resume();
   const on = audio.state === "running";
   $("#sound").setAttribute(
@@ -2188,6 +2401,7 @@ function simulate(dt) {
 }
 function loop(now) {
   const d = Math.min(0.08, (now - last) / 1000);
+  if (!paused) budgetFrame(d);
   last = now;
   if (paused) return requestAnimationFrame(loop);
   simulate(d);
@@ -2202,4 +2416,7 @@ Promise.all([
   diveSheet.decode(),
   reactions.decode(),
   netSheet.decode(),
-]).then(() => requestAnimationFrame(loop));
+]).then(() => {
+  if (typeof prepareArt === "function") prepareArt();
+  requestAnimationFrame(loop);
+});
