@@ -37,7 +37,19 @@ Les doubles appuis fonctionnent au clavier et au toucher. Relâche la touche ent
 - **Feinte** — Si Ren reste en fond de terrain, prépare un smash avec Z puis appuie sur A avant le contact, sans activer le vent.
 - **Contre** — Avance au filet pendant que Ren prépare sa frappe. Dès que « ESPACE · CONTRE » apparaît, appuie sur Espace. Sora ajuste son saut pour intercepter le smash à deux mains.
 - **Sauvetage héroïque** — Un plongeon lointain ou de dernière seconde qui relève une balle au ras du sol déclenche un ralenti.
-- **Échanges intenses** — À partir de la troisième frappe après le service, le jeu accélère progressivement jusqu’à 18 %, la musique gagne en rythme et les effets lumineux s’intensifient. Le rythme revient à la normale au point suivant.
+
+## L’Éveil élémentaire
+
+Chaque renvoi fait progresser l’échange. Le service ne compte pas. La vitesse augmente progressivement jusqu’à 18 % et le rythme de la musique accélère.
+
+| Frappes | Ambiance |
+| --- | --- |
+| 0 à 4 | Sérénité — lumière naturelle et musique calme |
+| 5 à 8 | Tension — vent, pétales accélérés et traînée élémentaire |
+| 9 à 13 | Déchaînement — tourbillons turquoise autour de Sora, flammes autour de Ren et percussions renforcées |
+| 14 et plus | Éveil — orage, battements de cœur et impacts amplifiés sur les smashs parfaits et élémentaires |
+
+À 6–6, le **Dernier souffle** déclenche directement l’Éveil au premier contact de service et recharge les deux pouvoirs. Les commandes restent identiques. Dès cinq renvois, le jeu affiche la durée de l’échange et le nombre de frappes à la fin du point.
 
 ## Caméra et ballon
 

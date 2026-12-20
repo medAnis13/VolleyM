@@ -375,3 +375,46 @@ test("L'intensité augmente, plafonne et se réinitialise au service", () => {
  setup(1);assert.equal(rally,0);assert.equal(intensity(),0)
  `);
 });
+test("Les paliers suivent les renvois et la météo se dissipe au point", () => {
+  match(`
+  phase="play"
+  for(const [count,level] of [[4,0],[5,1],[8,1],[9,2],[13,2],[14,3]]){
+    rally=count
+    assert.equal(stage(),level)
+  }
+  weatherStep(1);assert.equal(weather,1)
+  panel(true);step(.1);assert.equal(elapsed,1)
+  panel(false);point(0)
+  assert.equal(intensity(),0)
+  weatherStep(.5);assert.ok(weather>0&&weather<1)
+  weatherStep(1);assert.equal(weather,0);assert.equal(elapsed,1)
+  setup(0);assert.equal(stage(),0);assert.equal(elapsed,0)
+  `);
+});
+test("Dernier souffle à 6–6, pouvoirs prêts et Éveil dès le premier service", () => {
+  match(`
+ for(const p of team){p.score=6;p.charge=0}
+ setup(1);serve()
+ while(phase==="toss")step(tick)
+ assert.equal(stage(),3);assert.equal(intensity(),1);assert.equal(rally,0)
+ assert.ok(team.every(p=>p.charge===1))
+ point(1);simulate(3);assert.equal(phase,"end")
+ restart();assert.equal(stage(),0);assert.ok(team.every(p=>p.charge===player(p.i).charge))
+ `);
+});
+test("La paume de Sora suit le bras droit pendant l'armement puis au contact", () => {
+  match(`
+ const p=team[0];p.h=185;p.until=.4
+ const [back]=joints(p)
+ assert.ok(back[0]<p.x)
+ p.until=0
+ const [palm]=joints(p)
+ assert.ok(palm[0]>p.x+45)
+ assert.ok(palm[1]<floor-p.h-180)
+ phase="play";rally=13;p.timedZ=clock
+ Object.assign(ball,{x:palm[0],y:palm[1],last:1})
+ strike(p,true)
+ assert.equal(shots.at(-1).kind,"ultimate")
+ assert.ok(touches(p))
+ `);
+});

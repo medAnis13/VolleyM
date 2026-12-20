@@ -68,7 +68,190 @@ function cinematic(kind) {
 // Skill timing uses the simulation clock, so the cues follow slow motion.
 let rally = 0,
   feedback = null;
-const intensity = () => (phase === "play" ? clamp((rally - 2) / 9, 0, 1) : 0);
+// Weather follows the rally, independently of slow motion and impact freezes.
+let weather = 0,
+  gustTime = 0,
+  elapsed = 0,
+  finalRally = false,
+  aftermath = 0,
+  heartbeat = 0;
+const stage = () =>
+  finalRally || rally >= 14 ? 3 : rally >= 9 ? 2 : rally >= 5 ? 1 : 0;
+const intensity = () =>
+  phase === "play" ? (finalRally ? 1 : clamp((rally - 4) / 10, 0, 1)) : 0;
+const strength = () => [0, 0.32, 0.69, 1][stage()];
+function weatherStep(dt) {
+  const playing = phase === "play";
+  if (playing) elapsed += dt;
+  if (phase === "point") aftermath += dt;
+  weather = approach(
+    weather,
+    playing ? strength() : 0,
+    dt * (playing ? 1.12 : 0.72),
+  );
+  gustTime += dt * weather * weather;
+  heartbeat = Math.max(0, heartbeat - dt);
+  if (
+    playing &&
+    stage() === 3 &&
+    !heartbeat &&
+    team.some((p) => p.h && p.swing && p.until < 0.22 && !p.follow)
+  ) {
+    heartbeat = 0.74;
+    tone(94, 0.19, 0.24, "sine", 40);
+    tone(82, 0.21, 0.17, "sine", 39, 0.16);
+  }
+}
+function light(x, y, r, color) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.slice(0, 7) + "00");
+  c.fillStyle = g;
+  c.fillRect(x - r, y - r, 2 * r, 2 * r);
+}
+function sky() {
+  if (!weather) return;
+  c.save();
+  c.globalAlpha = weather;
+  const shade = c.createLinearGradient(0, 0, 0, 720);
+  shade.addColorStop(0, "#060a2af5");
+  shade.addColorStop(0.52, "#22184d9c");
+  shade.addColorStop(0.72, "#13244f67");
+  shade.addColorStop(0.83, "#12255539");
+  shade.addColorStop(1, "#070c2add");
+  c.fillStyle = shade;
+  c.fillRect(0, 0, 1280, 720);
+  c.globalCompositeOperation = "lighter";
+  light(80, 352, 440, "#00bfdb68");
+  light(1200, 365, 450, "#ff431e75");
+  if (!reduced && weather > 0.7) {
+    // Branching discharges keep their shape throughout a single pulse.
+    const n = Math.floor(clock / 1.94),
+      t = clock % 1.94,
+      power = smooth((weather - 0.7) / 0.3) * (1 - smooth(t / 0.48));
+    if (power > 0) {
+      const x = (n % 2 ? 935 : 220) + 85 * Math.sin(n * 17);
+      c.globalAlpha = power;
+      light(x, 90, 280, "#a4aaff8a");
+      c.shadowBlur = 14;
+      c.shadowColor = "#8989ff";
+      function bolt(x, y, dx, steps, width) {
+        c.beginPath();
+        c.moveTo(x, y);
+        for (let j = 0; j < steps; j++) {
+          x += dx + Math.sin(j * 23 + n * 3 + steps) * 24;
+          y += 17 + 7 * Math.cos(j * 11);
+          c.lineTo(x, y);
+        }
+        c.strokeStyle = "#ddedff";
+        c.lineWidth = width;
+        c.stroke();
+      }
+      bolt(x, 0, 3, 17, 2.4);
+      bolt(x + 13, 72, -10, 8, 1);
+    }
+  }
+  c.restore();
+}
+function aura(p) {
+  const a = smooth((weather - 0.32) / 0.68);
+  if (!a) return;
+  const fire = p.i,
+    color = fire ? "#ff471a" : "#12fddf",
+    time = reduced ? 0 : clock;
+  c.save();
+  c.translate(p.x, floor - p.h);
+  c.globalCompositeOperation = "lighter";
+  c.globalAlpha = a * 0.72;
+  light(0, -85, 144, color + "a0");
+  oval(0, 0, 98, 8, color + "65");
+  if (fire) {
+    for (let j = 0; j < 17; j++) {
+      const x = ((j * 43) % 149) - 74,
+        wave = Math.sin(time * 8 + j * 32),
+        h = 72 + ((j * 53) % 108) + 33 * wave;
+      const g = c.createLinearGradient(0, 0, 0, -h);
+      g.addColorStop(0, "#ffaa3070");
+      g.addColorStop(0.53, "#ff301678");
+      g.addColorStop(1, "#ff1a0822");
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(x - 25, 0);
+      c.bezierCurveTo(
+        x - 45,
+        -h * 0.43,
+        x + 27 * wave,
+        -h * 0.6,
+        x + 23 * wave,
+        -h,
+      );
+      c.bezierCurveTo(x + 42, -h * 0.42, x - 5, -h * 0.4, x + 21, 0);
+      c.fill();
+    }
+  } else {
+    for (let j = 0; j < 6; j++) {
+      const t = (time * 0.77 + j / 6) % 1;
+      c.globalAlpha = a * Math.sin(t * Math.PI) * 0.82;
+      c.beginPath();
+      c.ellipse(
+        0,
+        -t * 177,
+        68 + 39 * t,
+        12 + 9 * t,
+        -0.26,
+        time * 5 + j,
+        time * 5 + j + 4.9,
+      );
+      c.lineWidth = 1 + 4 * (1 - t);
+      c.strokeStyle = j % 2 ? "#8fffff" : color;
+      c.stroke();
+    }
+  }
+  if (!reduced)
+    for (let j = 0; j < 30; j++) {
+      const t = (clock * (0.65 + (j % 5) * 0.1) + j * 0.371) % 1,
+        x = Math.cos(j * 7 + t * 3) * (60 + (j % 8) * 6),
+        y = -t * 230;
+      c.globalAlpha = a * Math.sin(t * Math.PI);
+      line(
+        x,
+        y,
+        x + Math.sin(j + t * 8) * 5,
+        y + 4 + (j % 10),
+        fire ? "#ff9b37" : "#72fffc",
+        1 + (j % 3),
+      );
+    }
+  c.restore();
+}
+function energy() {
+  if (!weather || phase !== "play") return;
+  c.save();
+  c.globalCompositeOperation = "lighter";
+  c.globalAlpha = weather;
+  light(ball.x, ball.y, 56, colors[ball.last] + "b0");
+  for (const p of team) {
+    if (!p.h || !p.swing || p.tip || p.guard || p.follow) continue;
+    const [x, y] = joints(p)[1],
+      k = smooth(1 - p.until / 0.38);
+    c.globalAlpha = k * weather;
+    light(x, y, 68, colors[p.i]);
+    if (!reduced)
+      for (let i = 0; i < 13; i++) {
+        const theta = i * 2.4 + clock * 2,
+          r = 15 + ((i * 0.31 + 1 - ((clock * 2) % 1)) % 1) * 87;
+        line(
+          x + r * Math.cos(theta),
+          y + r * Math.sin(theta),
+          x + (r + 8) * Math.cos(theta),
+          y + (r + 8) * Math.sin(theta),
+          colors[p.i],
+          2,
+        );
+      }
+  }
+  c.restore();
+}
 const perfectWindow = 0.145;
 function announce(text, color = "#ffdc61") {
   feedback = { text, color, age: 0 };
@@ -144,6 +327,9 @@ function drawNetPlay(p) {
 
 function setup(i) {
   rally = 0;
+  elapsed = aftermath = heartbeat = weather = 0;
+  finalRally = team.every((p) => p.score === 6);
+  if (finalRally) team.forEach((p) => (p.charge = 1));
   feedback = null;
   lastTap = null;
   server = i;
@@ -398,6 +584,14 @@ function joints(p) {
   const a = armAngle(p),
     cos = Math.cos(a),
     sin = Math.sin(a);
+  if (air && !p.i) {
+    const { hx, hy } = rightArm(a);
+    const palm = (u, v) => [
+      p.x + scale * (hx - origin + u * cos - v * sin),
+      floor - p.h + scale * (hy - 496 + u * sin + v * cos),
+    ];
+    return [palm(8, -9), palm(34, -19)];
+  }
   function world(x, y) {
     const u = x - cx,
       v = y - cy;
@@ -718,6 +912,7 @@ function spikePath(x, y, fire, aim, bonus = 0) {
 }
 function strike(p, smash, block = false) {
   const serving = phase === "toss";
+  const repel = ball.spiked && !smash && !p.dive && stage() === 3;
   const b = ball,
     i = p.i,
     fire = i && smash && p.charge >= 1;
@@ -825,6 +1020,7 @@ function strike(p, smash, block = false) {
     smash: smash && !tip,
     perfect,
     heroic,
+    repel,
     block,
     tip,
     bonus,
@@ -840,8 +1036,18 @@ function strike(p, smash, block = false) {
     burst(b.x, b.y, colors[0]);
     tone(610, 0.18, 0.1, "sine", 910);
   }
+  if (repel) {
+    burst(b.x, b.y, colors[i]);
+    tone(116, 0.22, 0.14, "triangle", 46);
+  }
   if (fire) p.charge = 0;
-  if (heroic || perfect || block) {
+  if (stage() === 3 && smash && !tip && (perfect || fire || p.wind)) {
+    freeze = 0.088;
+    slow = 0.35;
+    cinematic("ultimate");
+    burst(b.x, b.y, "#fff8cd");
+    tone(178, 0.48, 0.24, "sine", 32);
+  } else if (heroic || perfect || block) {
     slow = heroic ? 0.38 : perfect ? 0.32 : 0.21;
     cinematic(heroic ? "save" : perfect ? "perfect" : "block");
   } else if (smash && !tip) {
@@ -869,7 +1075,12 @@ function point(i) {
   score();
   server = i;
   phase = "point";
-  delay = 1.45;
+  delay = stage() >= 2 ? 2.25 : 1.45;
+  if (stage() >= 2) {
+    shots.push({ kind: "ground", x: ball.x, y: ball.y, age: 0 });
+    burst(ball.x, ball.y, "#ffed97");
+    tone(153, 0.55, 0.26, "triangle", 31);
+  }
   notice = (i ? "REN" : "SORA") + "  +1";
   burst(ball.x, ball.y, colors[i]);
   tone(i ? 196 : 523, 0.5, 0.13);
@@ -877,6 +1088,7 @@ function point(i) {
 }
 function step(dt) {
   if (paused) return;
+  weatherStep(dt);
   if (feedback) feedback.age += dt;
   for (const shot of shots) shot.age += dt;
   while (shots.length && shots[0].age > 0.85) shots.shift();
@@ -1184,6 +1396,78 @@ function drawReaction(p) {
     c.restore();
   }
 }
+// The unmirrored sheet shows Sora winding up with her right elbow back.
+// Keep the guide arm behind the body and drive the open hand to the collision segment.
+function rightArm(a) {
+  const reach = smooth((a + 0.94) / 0.77);
+  const wx = 1374 + 88 * Math.cos(a) + 69 * Math.sin(a),
+    wy = 120 + 88 * Math.sin(a) - 69 * Math.cos(a);
+  const ex = 1217 + (wx - 1144) * reach * 0.57,
+    ey = 190 + (wy - 221) * reach * 0.55 - 75 * Math.sin(reach * Math.PI);
+  const hx = 1250 + (wx - 1250) * reach,
+    hy = 134 + (wy - 134) * reach;
+  return { reach, ex, ey, hx, hy };
+}
+function soraSpike(p, paint) {
+  const a = armAngle(p),
+    { reach, ex, ey, hx, hy } = rightArm(a);
+  const guide = new Path2D(
+    "M1336 122 L1344 96 L1380 0 H1530 V133 L1390 139 L1376 154Z",
+  );
+  const bent = new Path2D(
+    "M1182 112 L1281 112 L1279 137 L1311 143 L1309 169 L1270 202 L1182 220Z",
+  );
+  const leg = new Path2D(
+    "M1182 240 H1272 L1351 352 Q1352 392 1329 401 L1182 398Z",
+  );
+  function part(mask, x, y, angle) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    c.translate(-x, -y);
+    c.clip(mask);
+    paint();
+    c.restore();
+  }
+  oval(1360, 133, 25, 20, "#d8d5ea");
+  part(guide, 1368, 125, 1.48 * reach);
+  part(leg, 1327, 366, 0.16 * Math.sin(p.h * 0.024));
+  const body = new Path2D();
+  body.rect(1181, 0, 349, 504);
+  for (const mask of [guide, bent, leg]) body.addPath(mask);
+  c.save();
+  c.clip(body, "evenodd");
+  paint();
+  c.restore();
+  c.save();
+  c.lineCap = "round";
+  for (const [color, d] of [
+    ["#391d2b", 3],
+    ["#d88955", 0],
+    ["#ffcd95", -7],
+  ]) {
+    line(1294, 160, ex, ey, color, 29 + d);
+    line(ex, ey, hx, hy, color, 23 + d);
+  }
+  c.translate(hx, hy);
+  c.rotate(a);
+  c.translate(-1462, -51);
+  c.clip(new Path2D("M1444 52 L1461 27 L1528 4 V58 L1454 68Z"));
+  paint();
+  c.restore();
+  c.save();
+  c.translate(1294, 160);
+  c.rotate(Math.atan2(ey - 160, ex - 1294) - Math.PI);
+  c.fillStyle = "#ede9f4";
+  c.strokeStyle = "#392b42";
+  c.lineWidth = 2;
+  const sleeve = new Path2D("M14 -15 Q-6 -37 -46 -19 L-40 20 Q-3 28 12 13Z");
+  c.fill(sleeve);
+  c.stroke(sleeve);
+  c.fillStyle = "#bcb6d2";
+  c.fill(new Path2D("M-41 18 L-43 3 L-20 9 L-32 0 L10 12 Q-3 25 -41 18"));
+  c.restore();
+}
 function athlete(p) {
   if (phase === "point" && p.reaction > 0) return drawReaction(p);
   if (drawNetPlay(p)) return;
@@ -1203,6 +1487,10 @@ function athlete(p) {
   oval(p.x, floor, 48, 5, "#54243455");
   c.save();
   c.translate(p.x, floor - p.h);
+  if (!reduced && impact?.repel && ball.last === i && impact.age < 0.26) {
+    const kick = Math.sin((Math.PI * impact.age) / 0.26);
+    c.transform(1, 0, s * 0.1 * kick, 1 - 0.08 * kick, 0, 0);
+  }
   c.scale(s * scale, scale);
   const cycle = Math.sin(p.stride);
   if (frame === 0)
@@ -1227,7 +1515,8 @@ function athlete(p) {
     c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
   }
   const articulated = (...parts) => drawJointed(paint, x, width, 504, ...parts);
-  if (frame === 3) {
+  if (frame === 3 && !i) soraSpike(p, paint);
+  else if (frame === 3) {
     articulated(
       [
         "M1352 103 L1340 0 H1530 V141 L1396 135 Q1360 153 1352 103Z",
@@ -1366,13 +1655,15 @@ function camera() {
       (1 - smooth((shot.age - 0.13) / (power ? 0.54 : 0.38)));
     const strength =
       k *
-      (shot.kind === "perfect"
-        ? 0.4
-        : shot.kind === "save"
-          ? 0.36
-          : power
-            ? 0.31
-            : 0.21);
+      (shot.kind === "ultimate"
+        ? 0.46
+        : shot.kind === "perfect"
+          ? 0.4
+          : shot.kind === "save"
+            ? 0.36
+            : power
+              ? 0.31
+              : 0.21);
     const follow = 0.78 * smooth(shot.age / 0.46);
     cx += strength * (shot.x + (ball.x - shot.x) * follow);
     cy += strength * (shot.y + (ball.y - shot.y) * follow);
@@ -1398,7 +1689,14 @@ function shockwaves() {
       fire = kind === "fire";
     const t = age / (wind ? 0.62 : 0.44);
     if (t >= 1) continue;
-    const color = fire ? "#ff6428" : wind ? "#42ffe3" : "#ffe076";
+    const color =
+      kind === "ultimate"
+        ? colors[x < 640 ? 0 : 1]
+        : fire
+          ? "#ff6428"
+          : wind
+            ? "#42ffe3"
+            : "#ffe076";
     c.save();
     c.translate(x, y);
     c.globalAlpha = (1 - t) ** 2 * (reduced ? 0.24 : 0.84);
@@ -1409,7 +1707,7 @@ function shockwaves() {
     glow.addColorStop(1, color + "00");
     oval(0, 0, 155, 155, glow);
     c.globalCompositeOperation = "source-over";
-    const radius = 24 + 160 * (1 - (1 - t) ** 2);
+    const radius = 24 + (kind === "ultimate" ? 275 : 160) * (1 - (1 - t) ** 2);
     c.rotate(wind ? t * 4 : fire ? -0.45 : 0.35);
     if (!wind && !reduced) {
       for (let i = 0; i < 24; i++) {
@@ -1438,13 +1736,20 @@ function wake(b) {
   const fire = b.last === 1;
   const power = b.magic;
   const spike = impact?.smash && impact.age < 0.42;
-  if (!power && !spike) return;
+  const charged = phase === "play" && weather > 0;
+  if (!power && !spike && !charged) return;
   c.save();
   c.translate(b.x, b.y);
   c.rotate(Math.atan2(b.vy, b.vx));
-  const len = Math.min(1, (impact?.age ?? 1) / 0.135) * (power ? 184 : 112);
-  const color = power ? (fire ? "#ff521b" : "#19f4dc") : "#ffdc54";
-  c.globalAlpha = power ? 0.94 : 1 - smooth(impact.age / 0.42);
+  const len =
+    Math.min(1, (impact?.age ?? 1) / 0.135) * (power ? 184 : 97 + 60 * weather);
+  const color = power || charged ? (fire ? "#ff521b" : "#19f4dc") : "#ffdc54";
+  c.globalAlpha = power
+    ? 0.94
+    : Math.max(
+        charged ? weather * 0.8 : 0,
+        spike ? 1 - smooth(impact.age / 0.42) : 0,
+      );
   const g = c.createLinearGradient(-len, 0, 0, 0);
   g.addColorStop(0, color + "00");
   g.addColorStop(0.63, color);
@@ -1588,7 +1893,7 @@ function rallyEffects() {
     c.stroke();
   }
   if (p.power && !p.tip) {
-    const y = floor - p.h - 188;
+    const y = floor - p.h - 226;
     line(p.x - 32, y, p.x + 32, y, "#102549", 8);
     line(
       p.x - 32,
@@ -1602,19 +1907,31 @@ function rallyEffects() {
   c.restore();
 }
 function rallyHud() {
+  const pos = c.getTransform().transformPoint({ x: ball.x, y: ball.y });
+  if (pos.y < 330 && pos.x > 615 && pos.x < 1305) return;
   c.save();
   c.setTransform(1.5, 0, 0, 1.5, 0, 0);
   const p = team[0];
-  if (rally >= 3) {
+  if (rally >= 3 || finalRally) {
     const heat = intensity();
     c.fillStyle = "#0a1c39e8";
     c.beginPath();
-    c.roundRect(561, 116, 158, 29, 14);
+    c.roundRect(498, 116, 284, 29, 14);
     c.fill();
-    label(rally + " FRAPPES", 640, 136, 18, heat > 0.6 ? "#ffd655" : "#fff");
+    label(
+      (finalRally
+        ? "DERNIER SOUFFLE · "
+        : ["", "TENSION · ", "DÉCHAÎNEMENT · ", "ÉVEIL · "][stage()]) +
+        rally +
+        (rally === 1 ? " FRAPPE" : " FRAPPES"),
+      640,
+      136,
+      18,
+      heat > 0.6 ? "#ffd655" : "#fff",
+    );
     for (const side of [-1, 1])
       for (let j = 0; j < Math.ceil(heat * 4); j++) {
-        const x = 640 + side * (59 + j * 5);
+        const x = 640 + side * (120 + j * 5);
         line(x, 125, x - 3, 135, "#ffbd42", 3);
       }
   }
@@ -1638,7 +1955,7 @@ function rallyHud() {
     c.shadowColor = "#102549";
     c.shadowBlur = 7;
     c.shadowOffsetY = 3;
-    const y = 172 - (reduced ? 0 : 14 * smooth(t / 0.25));
+    const y = 190 - (reduced ? 0 : 14 * smooth(t / 0.25));
     const size =
       32 + (reduced ? 0 : 6 * Math.sin(Math.PI * clamp(t / 0.2, 0, 1)));
     c.font = size + "px Kanit";
@@ -1668,6 +1985,7 @@ function render() {
       1.7,
     );
   }
+  sky();
   court();
   if (
     phase === "play" &&
@@ -1690,13 +2008,16 @@ function render() {
     }
   }
   shockwaves();
+  team.forEach(aura);
   team.forEach(athlete);
+  energy();
   for (const a of particles)
     line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 6);
-  if (phase === "play") rallyEffects();
-  volleyball();
+
   for (const [u, v, r] of petals) {
-    let x = ((u + clock * (27 + r * 11)) % 1340) - 30,
+    let x =
+        ((u + (reduced ? 0 : gustTime * 320) + clock * (27 + r * 11)) % 1340) -
+        30,
       y = (v + clock * (13 + r * 4) + 19 * Math.sin(u + clock * 2)) % 720;
     oval(
       x,
@@ -1707,6 +2028,8 @@ function render() {
       Math.sin(clock + v),
     );
   }
+  if (phase === "play") rallyEffects();
+  volleyball();
   if (phase === "play") rallyHud();
   if (phase === "point" || (phase === "serve" && server)) {
     c.shadowBlur = 8;
@@ -1718,6 +2041,25 @@ function render() {
       263,
       phase === "point" ? 52 : 29,
     );
+    if (phase === "point" && rally >= 5) {
+      label(
+        stage() === 3
+          ? "ÉCHANGE LÉGENDAIRE"
+          : stage() === 2
+            ? "DÉCHAÎNEMENT"
+            : "ÉCHANGE INTENSE",
+        640,
+        307,
+        28,
+        "#ffdc75",
+      );
+      label(
+        rally + " frappes · " + elapsed.toFixed(1).replace(".", ",") + " s",
+        640,
+        339,
+        23,
+      );
+    }
     c.shadowBlur = c.shadowOffsetY = 0;
   }
   document
@@ -1738,9 +2080,18 @@ function render() {
   });
 }
 let audio,
+  musicBus,
   beat = 0,
   next = 0;
-function tone(freq, duration, volume, type = "sine", end = null, offset = 0) {
+function tone(
+  freq,
+  duration,
+  volume,
+  type = "sine",
+  end = null,
+  offset = 0,
+  output = audio?.destination,
+) {
   if (!audio || audio.state !== "running") return;
   const t = audio.currentTime + offset,
     o = audio.createOscillator(),
@@ -1754,33 +2105,55 @@ function tone(freq, duration, volume, type = "sine", end = null, offset = 0) {
     t + Math.min(0.07, duration * 0.08),
   );
   g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  o.connect(g).connect(audio.destination);
+  o.connect(g).connect(output);
   o.start(t);
   o.stop(t + duration);
 }
+function musicNote(freq, duration, volume, type, end, offset) {
+  tone(freq, duration, volume, type, end, offset, musicBus);
+}
 function music() {
-  if (!audio || audio.state !== "running" || paused || audio.currentTime < next)
-    return;
+  if (!audio || audio.state !== "running" || paused) return;
+  if (!musicBus) {
+    musicBus = audio.createGain();
+    musicBus.connect(audio.destination);
+  }
+  const quiet =
+    (phase === "point" && aftermath < 0.48 && stage() >= 2) || heartbeat > 0.48;
+  const level = quiet ? 0.07 : 1;
+  if (musicBus.quiet !== quiet) {
+    musicBus.quiet = quiet;
+    musicBus.gain.setTargetAtTime(level, audio.currentTime, 0.036);
+  }
+  if (quiet || audio.currentTime < next) return;
   const root = [50, 46, 53, 48][Math.floor(beat / 8) % 4],
     hz = (n) => 440 * 2 ** ((n - 69) / 12);
   if (beat % 8 === 0)
-    for (let k of [0, 7, 12]) tone(hz(root + k), 3.7, 0.044, "triangle");
+    for (let k of [0, 7, 12]) musicNote(hz(root + k), 3.7, 0.044, "triangle");
   const melody = [
     74, 76, 77, 81, 84, 81, 77, 76, 74, 69, 72, 74, 77, 76, 72, 69,
   ];
-  if (beat % 2 === 0) tone(hz(melody[(beat / 2) % 16]), 1.75, 0.066);
-  tone(
+  if (beat % 2 === 0) musicNote(hz(melody[(beat / 2) % 16]), 1.75, 0.066);
+  musicNote(
     hz(root + [12, 19, 24, 19, 26, 24, 19, 24][beat % 8]),
     0.62,
     0.038,
     "triangle",
   );
-  if (beat % 4 === 0) tone(112, 0.48, 0.12, "sine", 45);
+  if (beat % 4 === 0) musicNote(112, 0.48, 0.12, "sine", 45);
   beat++;
   if (intensity() > 0.25 && beat % 2 === 1)
-    tone(170, 0.115, 0.07, "triangle", 55);
-  if (intensity() > 0.6) tone(hz(root + 31), 0.23, 0.035, "sine");
-  next = audio.currentTime + 0.245 - intensity() * 0.055;
+    musicNote(170, 0.115, 0.07, "triangle", 55);
+  if (intensity() > 0.6) musicNote(hz(root + 31), 0.23, 0.035, "sine");
+  if (phase === "play" && stage() >= 2) {
+    const note = hz(melody[Math.floor(beat / 2) % 16]);
+    musicNote(note, 0.3, 0.031, "triangle", note * 1.01);
+    if (stage() === 3) {
+      musicNote(beat % 4 ? 128 : 189, 0.24, 0.11, "sine", 42, 0.08);
+      musicNote(note * 1.5, 0.18, 0.022, "triangle", null, 0.08);
+    }
+  }
+  next = audio.currentTime + 0.245 - intensity() * 0.081;
 }
 $("#sound").onclick = async () => {
   if (!audio) audio = new AudioContext();
