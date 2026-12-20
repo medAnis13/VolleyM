@@ -2,7 +2,9 @@ const $ = (s) => document.querySelector(s),
   canvas = $("canvas"),
   c = canvas.getContext("2d");
 const bg = new Image(),
-  sheet = new Image();
+  sheet = new Image(),
+  diveSheet = new Image();
+diveSheet.src = "dive.png";
 bg.src = "coast.png";
 sheet.src = "players.png";
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v)),
@@ -26,6 +28,8 @@ const player = (i) => ({
   follow: false,
   approach: null,
   rescue: false,
+  dive: null,
+  wind: false,
   crouch: 0,
   hit: null,
   land: 0,
@@ -46,10 +50,12 @@ let team = [player(0), player(1)],
   trail = [],
   notice = "";
 const shots = [];
+let lastTap = null;
 function cinematic(kind) {
   shots.push({ kind, x: ball.x, y: ball.y, age: 0 });
 }
 function setup(i) {
+  lastTap = null;
   server = i;
   phase = "serve";
   delay = 1.35;
@@ -84,6 +90,7 @@ function score() {
     .forEach((el, i) => (el.textContent = team[i].score));
 }
 function panel(show) {
+  lastTap = null;
   paused = show;
   keys.clear();
   document.querySelectorAll(".held").forEach((e) => e.classList.remove("held"));
@@ -96,7 +103,7 @@ function panel(show) {
     : "Pause";
   $("p").innerHTML = end
     ? "Sora   " + team[0].score + " — " + team[1].score + "   Ren"
-    : "Suis le repère au sol et maintiens A pour réceptionner.<br>Dès le renvoi de Ren, appuie sur Z pour smasher.<br>Tu peux aussi sauter avec Espace puis appuyer sur Z.<br>Utilise ← et → pour viser.<br>Après ta frappe, E dévie le ballon loin de Ren.<br>La jauge orange annonce son smash de feu.";
+    : "A pour réceptionner, deux fois A pour plonger.<br>Z pour smasher, deux fois Z pour ajouter le vent.<br>La jauge turquoise doit être pleine pour le vent.<br>Utilise ← et → pour viser.<br>La jauge orange annonce son smash de feu.";
   $("#resume").hidden = end;
   $("#reset").textContent = end ? "Rejouer" : "Recommencer";
 }
@@ -113,7 +120,7 @@ window.onblur = () => {
 };
 const direction = () =>
   Number(keys.has("arrowright")) - Number(keys.has("arrowleft"));
-function press(k) {
+function press(k, now = window.performance?.now() ?? clock * 1000) {
   if (k === "escape") {
     if (phase !== "end") panel(!paused);
     return;
@@ -127,19 +134,35 @@ function press(k) {
     return;
   }
   if (phase !== "play") return;
+  if (k === "a" || k === "z") {
+    const twice = lastTap?.key === k && now - lastTap.at <= 350;
+    lastTap = twice ? null : { key: k, at: now };
+    if (twice && k === "a") {
+      startDive(p);
+      return;
+    }
+    if (twice && k === "z") {
+      if (ball.last === 0) activateWind(p);
+      else if (p.charge >= 1 && !p.dive) p.wind = true;
+      return;
+    }
+  }
+  if (p.dive) return;
   if (k === " " || k === "z") {
     if (ball.last === 1) prepareAttack(p, k === "z");
     else {
-      if (!p.h && !p.vy && !p.approach) p.crouch = 0.095;
+      if (k === " " && !p.h && !p.vy && !p.approach) p.crouch = 0.095;
       if (k === "z") p.swing = 1;
     }
   }
   if (k === "a") p.buffer = 0.32;
+}
+function activateWind(p) {
   if (
-    k === "e" &&
     p.charge >= 1 &&
     ball.last === 0 &&
-    ball.y < 490 &&
+    !ball.magic &&
+    ball.y < ground &&
     ball.vx > 0
   ) {
     p.charge = 0;
@@ -162,7 +185,7 @@ function press(k) {
 window.onkeydown = (e) => {
   let k = e.key.toLowerCase();
   if (
-    ["a", "z", "e", " ", "arrowright", "arrowleft", "escape"].includes(k) &&
+    ["a", "z", " ", "arrowright", "arrowleft", "escape"].includes(k) &&
     !e.metaKey &&
     !e.ctrlKey
   ) {
@@ -248,6 +271,14 @@ function armAngle(p) {
     : 0.18 * smooth(p.until / 0.13);
 }
 function joints(p) {
+  if (p.dive) {
+    const d = p.dive,
+      y = floor - diveLift(d);
+    return [
+      [p.x + 85 * d.dir, y - 20],
+      [p.x + 111 * d.dir, y - 15],
+    ];
+  }
   const air = p.h > 0;
   const [cx, cy] = air ? [1374, 120] : [1024, 280];
   const origin = air ? 1354 : 926;
@@ -335,6 +366,121 @@ function prepareAttack(p, smash) {
   // Low balls can still be saved by a forearm pass.
   if (!best && !p.i) p.rescue = true;
 }
+// Plan a low save on the descending arc. Keep some of the distance for the
+// final slide, even if the command comes in very early.
+function startDive(p) {
+  if (p.h || p.dive || ball.last !== 1 || ball.vx >= 0) return;
+  const gap = floor - 52 - ball.y;
+  if (gap <= 0) return;
+  const time =
+    (Math.sqrt(ball.vy ** 2 + 2 * gravity * gap) - ball.vy) / gravity;
+  const contact = ball.x + ball.vx * time;
+  if (contact < 15 || contact > 620) return;
+  const dir = contact >= p.x ? 1 : -1;
+  const target = clamp(contact - dir * 100, 35, 584);
+  p.approach = null;
+  p.rescue = false;
+  p.crouch = 0;
+  p.swing = 0;
+  p.wind = false;
+  p.dive = { dir, target, time, slide: Math.min(0.36, time), recovery: 0 };
+  tone(360, 0.18, 0.045, "triangle", 90);
+}
+function diveLift(d) {
+  return 12 + 18 * Math.sin(Math.PI * clamp(d.time / 0.21, 0, 1));
+}
+function moveDive(p, dt, receiving) {
+  const d = p.dive;
+  if (!receiving && !d.recovery) d.recovery = 0.44;
+  if (d.recovery) {
+    d.recovery = Math.max(0, d.recovery - dt);
+    p.v *= Math.exp(-12 * dt);
+    p.x = clamp(p.x + p.v * dt, 35, 584);
+    p.reach = false;
+    if (!d.recovery) {
+      p.dive = null;
+      p.land = 0.12;
+      p.v = 0;
+      p.run = 0;
+    }
+    return;
+  }
+  d.time -= dt;
+  const remaining = d.target - p.x;
+  const runup = d.time > d.slide;
+  const speed = runup
+    ? (Math.sign(remaining) * Math.max(0, Math.abs(remaining) - 184)) /
+      Math.max(0.05, d.time - d.slide)
+    : remaining / Math.max(0.016, d.time * 0.84);
+  p.v = approach(p.v, clamp(speed, -1450, 1450), 23000 * dt);
+  p.x = clamp(p.x + p.v * dt, 35, 584);
+  p.run = p.v;
+  p.stride += (Math.abs(p.v) * dt) / 31;
+  p.reach = d.time <= 0.15;
+  if (!runup && Math.random() < dt * 57) {
+    particles.push({
+      x: p.x - d.dir * 48,
+      y: floor - 3,
+      vx: -d.dir * (110 + Math.random() * 180),
+      vy: -25 - Math.random() * 90,
+      color: Math.random() < 0.5 ? "#fff1c5" : "#62ffed",
+      life: 0.28,
+    });
+  }
+}
+function drawDive(p) {
+  const d = p.dive;
+  const slide = d.time <= d.slide;
+  if (!slide && !d.recovery) return false;
+  const elapsed = 0.44 - d.recovery;
+  const frame = d.recovery
+    ? elapsed < 0.075
+      ? 1
+      : elapsed < 0.25
+        ? 2
+        : 3
+    : d.time > 0.15
+      ? 0
+      : 1;
+  const [x, y, w, h, hip, base] = [
+    [0, 0, 675, 500, 304, 479],
+    [744, 0, 792, 380, 1120, 350],
+    [0, 630, 752, 335, 316, 919],
+    [850, 512, 535, 453, 1090, 940],
+  ][frame];
+  const lift =
+    frame === 1
+      ? d.recovery
+        ? 12 * (1 - elapsed / 0.075)
+        : diveLift(d)
+      : frame === 0
+        ? 10 * smooth((0.27 - d.time) / 0.12)
+        : 0;
+  oval(p.x, floor, frame === 3 ? 63 : 101, 7, "#502b2759");
+  c.save();
+  c.translate(p.x, floor - lift);
+  c.scale(d.dir, 1);
+  if (frame !== 3) {
+    c.globalAlpha = d.recovery ? d.recovery / 0.44 : 0.95;
+    for (let j = 0; j < 4; j++) {
+      const tail = -115 - 24 * j + 16 * Math.sin(clock * 22 + j);
+      line(
+        tail,
+        -7 - j * 9,
+        -42,
+        -5 - j * 7,
+        j % 2 ? "#fff4c8" : "#55ffef",
+        3 - j * 0.45,
+      );
+    }
+    c.globalAlpha = 1;
+  }
+  c.scale(0.3, 0.3);
+  c.drawImage(diveSheet, x, y, w, h, x - hip, y - base, w, h);
+  c.restore();
+  return true;
+}
+
 function move(p, dt, receiving) {
   const ai = p.i;
   p.swing = Math.max(0, p.swing - dt);
@@ -342,6 +488,7 @@ function move(p, dt, receiving) {
   p.pose = Math.max(0, p.pose - dt);
   if (!p.pose) p.hit = null;
   p.land = Math.max(0, p.land - dt);
+  if (p.dive) return moveDive(p, dt, receiving);
   if (p.crouch > 0) {
     p.crouch = Math.max(0, p.crouch - dt);
     if (!p.crouch && phase === "play") p.vy = 640;
@@ -473,6 +620,15 @@ function strike(p, smash) {
     // Cross the net before the receiver needs to jump.
     const depth = Math.abs(640 - b.x) * 0.58;
     target = i ? Math.min(target, 640 - depth) : Math.max(target, 640 + depth);
+    if (p.dive) {
+      // A low dig at the net needs a shorter landing target to clear the tape.
+      const toTape = rise - Math.sqrt((2 * (350 - apex)) / gravity);
+      if (toTape > 0)
+        target = Math.min(
+          target,
+          Math.max(706, b.x + ((640 - b.x) * t) / toTape),
+        );
+    }
   }
   Object.assign(b, {
     vx: (target - b.x) / t,
@@ -503,6 +659,12 @@ function strike(p, smash) {
   b.sample = clock;
 
   p.swing = 0;
+  if (p.dive) {
+    p.dive.recovery = 0.44;
+    p.v = p.dive.dir * 305;
+    burst(b.x, b.y, colors[0]);
+    tone(610, 0.18, 0.1, "sine", 910);
+  }
   if (fire) p.charge = 0;
   if (smash) {
     slow = 0.23;
@@ -510,6 +672,11 @@ function strike(p, smash) {
   }
   burst(b.x, b.y, smash ? colors[i] : "#fff3ae");
   tone(smash ? 220 : 350, 0.16, 0.22, "triangle", 55);
+  if (p.wind) {
+    activateWind(p);
+    p.wind = false;
+  }
+  if (i) lastTap = null;
   // Ren commits to a landing position after reacting to the shot.
   if (!i) {
     team[1].think = 0.22 + Math.random() * 0.2;
@@ -594,7 +761,7 @@ function step(dt) {
     ai.jumped = true;
     prepareAttack(ai, true);
   }
-  if (!incoming && keys.has("z") && !you.swing && !you.h)
+  if (!incoming && !you.dive && keys.has("z") && !you.swing && !you.h)
     prepareAttack(you, true);
   move(you, dt, !incoming);
   move(ai, dt, incoming);
@@ -716,8 +883,9 @@ function court() {
   }
 }
 function athlete(p) {
+  if (p.dive && drawDive(p)) return;
   const i = p.i,
-    s = facing(p);
+    s = p.dive?.dir ?? facing(p);
   const running = Math.abs(p.run) > 54,
     air = p.h > 0;
   const frame = air ? 3 : p.hit === "pass" || p.reach ? 2 : running ? 1 : 0;
@@ -1101,7 +1269,13 @@ function render() {
     );
   }
   court();
-  if (phase === "play" && ball.last === 1 && ball.vy > -480 && !team[0].h) {
+  if (
+    phase === "play" &&
+    ball.last === 1 &&
+    ball.vy > -480 &&
+    !team[0].h &&
+    !team[0].dive
+  ) {
     const t = intercept(team[0], false),
       x = team[0].approach?.x ?? footTarget(team[0], t);
     if (t > 0 && x > 18 && x < 588) {
@@ -1153,7 +1327,12 @@ function render() {
       phase === "play" &&
       ball.last === 1 &&
       team[0].swing > 0;
-    e.classList.toggle("held", keys.has(e.dataset.key) || queued);
+    const diving = e.dataset.key === "a" && !!team[0].dive;
+    e.classList.toggle("held", keys.has(e.dataset.key) || queued || diving);
+    e.classList.toggle(
+      "powered",
+      e.dataset.key === "z" && team[0].wind && phase === "play",
+    );
   });
 }
 let audio,
@@ -1232,6 +1411,6 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 restart();
-Promise.all([sheet.decode(), bg.decode()]).then(() =>
+Promise.all([sheet.decode(), bg.decode(), diveSheet.decode()]).then(() =>
   requestAnimationFrame(loop),
 );

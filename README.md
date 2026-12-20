@@ -12,10 +12,13 @@ Ouvrir `index.html` dans un navigateur moderne ou démarrer un serveur dans ce d
 | A | Servir, puis maintenir pour réceptionner à proximité du ballon |
 | Espace | Sauter |
 | Z | Déclencher un smash, avec saut automatique depuis le sol |
-| E | Après la frappe de Sora, dévier la trajectoire avec le vent |
+| A × 2 | Plonger vers une balle éloignée, devant ou derrière Sora |
+| Z × 2 | Ajouter le vent à la frappe quand la jauge turquoise est pleine |
 | Échap | Pause, aide et reprise |
 
 Les boutons en bas du terrain permettent aussi de jouer au toucher. Les jauges se remplissent en sept secondes de jeu. Quand sa jauge est pleine, Ren peut accélérer son smash avec le feu.
+
+Les doubles appuis fonctionnent au clavier et au toucher. Relâche la touche entre les deux appuis et appuie à nouveau dans les 350 ms. La direction du plongeon dépend de la trajectoire du ballon. La touche Z devient turquoise quand le vent est prêt à partir. La jauge se vide au contact et reste intacte si tu rates la balle.
 
 ## Lire la trajectoire
 

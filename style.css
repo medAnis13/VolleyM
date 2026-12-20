@@ -132,7 +132,7 @@ i {
   font: 1cqw Arial;
   color: #ffda54;
 }
-small {
+section small {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -278,4 +278,15 @@ h1 {
     width: 4.5cqw;
     height: 4.5cqw;
   }
+}
+
+footer small {
+  display: block;
+  color: #86e6e3;
+  font-size: 0.88em;
+  margin-top: 0.17em;
+}
+footer .powered button {
+  background: #55f4e4;
+  box-shadow: 0 0 0.85cqw #55f4e4;
 }

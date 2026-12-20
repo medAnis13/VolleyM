@@ -217,3 +217,56 @@ test("Une balle sous la bande du filet appelle une manchette, pas un smash monta
  assert.ok(ball.vy<0)
  `);
 });
+
+test("Double Z arme le vent et ne dépense la jauge qu'au contact", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
+ press("z",0);keys.clear();press("z",190)
+ assert.ok(team[0].wind)
+ assert.equal(team[0].charge,1)
+ for(let j=0;j<160&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"spike")
+ assert.equal(team[0].charge,0)
+ assert.ok(ball.magic&&ball.gust)
+ assert.equal(shots.at(-1).kind,"wind")
+ `);
+});
+test("Le deuxième Z peut arriver juste après le contact", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
+ press("z",0);keys.clear()
+ for(let j=0;j<160&&ball.last;j++)step(tick)
+ assert.ok(!ball.magic)
+ press("z",245)
+ assert.ok(ball.magic&&ball.gust)
+ `);
+});
+test("E, l'appui maintenu et deux appuis espacés ne consomment pas la jauge", () => {
+  match(`
+ phase="play";Object.assign(ball,{x:500,y:300,vx:460,vy:50,last:0})
+ press("e",0);press("z",25);press("z",75);keys.clear();press("z",410)
+ assert.equal(team[0].charge,1)
+ assert.ok(!ball.magic)
+ `);
+});
+test("Double A sauve une balle éloignée des deux côtés et Sora se relève", () => {
+  match(`
+ for(const dir of [-1,1]){
+ restart();phase="play"
+ const p=team[0];p.x=dir>0?85:540
+ Object.assign(ball,{x:dir>0?746:355,y:dir>0?240:300,vx:dir>0?-400:-480,vy:180,last:1})
+ press("a",0);keys.clear();simulate(.115);press("a",115);keys.clear()
+ assert.equal(p.dive.dir,dir)
+ for(let j=0;j<155&&ball.last;j++)step(tick)
+ assert.equal(p.hit,"pass")
+ assert.ok(touches(p))
+ assert.ok(ball.vx>0&&ball.vy<0)
+ simulate(.53)
+ assert.equal(p.dive,null)
+ for(let j=0;j<240&&ball.x<640;j++)step(tick)
+ assert.ok(ball.x>640)
+ }
+ `);
+});
