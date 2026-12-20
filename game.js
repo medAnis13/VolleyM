@@ -25,6 +25,7 @@ const player = (i) => ({
   buffer: 0,
   follow: false,
   approach: null,
+  rescue: false,
   crouch: 0,
   hit: null,
   land: 0,
@@ -95,7 +96,7 @@ function panel(show) {
     : "Pause";
   $("p").innerHTML = end
     ? "Sora   " + team[0].score + " — " + team[1].score + "   Ren"
-    : "Suis le repère au sol et maintiens A pour réceptionner.<br>Appuie sur Z à la descente du ballon pour smasher.<br>Utilise ← et → pour viser.<br>Après ta frappe, E dévie le ballon loin de Ren.<br>La jauge orange annonce son smash de feu.";
+    : "Suis le repère au sol et maintiens A pour réceptionner.<br>Dès le renvoi de Ren, appuie sur Z pour smasher.<br>Tu peux aussi sauter avec Espace puis appuyer sur Z.<br>Utilise ← et → pour viser.<br>Après ta frappe, E dévie le ballon loin de Ren.<br>La jauge orange annonce son smash de feu.";
   $("#resume").hidden = end;
   $("#reset").textContent = end ? "Rejouer" : "Recommencer";
 }
@@ -126,39 +127,13 @@ function press(k) {
     return;
   }
   if (phase !== "play") return;
-  // Let both key orders share the same anticipation and a single take-off.
-  if (k === " " && !p.h && !p.vy && !p.approach) p.crouch = 0.095;
-  if (k === "z" && !p.h && !p.approach) {
-    p.crouch = 0;
-    const t = intercept(p, false);
-    if (ball.last === 1 && t < 0.96 && t > 0.21) {
-      // Time the take-off to meet a descending ball at a reachable height.
-      const high = Math.max(
-        300,
-        ball.y - Math.min(0, ball.vy) ** 2 / (2 * gravity) + 12,
-      );
-      const alignment = clamp((p.x + 70 - ball.x) / ball.vx, 0, t);
-      const meetY = clamp(
-        Math.max(
-          high,
-          ball.y + ball.vy * alignment + (gravity * alignment ** 2) / 2,
-        ),
-        300,
-        362,
-      );
-      const time =
-        (Math.sqrt(Math.max(0, ball.vy ** 2 + 2 * gravity * (meetY - ball.y))) -
-          ball.vy) /
-        gravity;
-      const rise =
-        (640 - Math.sqrt(640 ** 2 - 2 * jumpG * (409 - meetY))) / jumpG;
-      p.approach = {
-        left: clamp(time - rise, 0, 0.32),
-        x: ball.x + ball.vx * time - 70,
-      };
-    } else p.vy = 640;
+  if (k === " " || k === "z") {
+    if (ball.last === 1) prepareAttack(p, k === "z");
+    else {
+      if (!p.h && !p.vy && !p.approach) p.crouch = 0.095;
+      if (k === "z") p.swing = 1;
+    }
   }
-  if (k === "z") p.swing = 0.85;
   if (k === "a") p.buffer = 0.32;
   if (
     k === "e" &&
@@ -257,14 +232,19 @@ function serve() {
 function armAngle(p) {
   if (p.hit === "spike")
     return (
-      p.angle * (1 - smooth((0.27 - p.pose) / 0.09)) +
-      0.98 * smooth((0.27 - p.pose) / 0.14) -
+      p.angle +
+      (0.98 - p.angle) * smooth((0.27 - p.pose) / 0.14) -
       0.04 * smooth((0.13 - p.pose) / 0.13)
     );
   if (p.hit === "pass")
     return (
       p.angle * (1 - smooth((0.27 - p.pose) / 0.09)) -
       0.34 * Math.sin((Math.PI * p.pose) / 0.27)
+    );
+  if (p.approach && p.h)
+    return (
+      p.approach.angle -
+      (p.approach.angle + 0.94) * smooth((p.until - 0.012) / 0.165)
     );
   return p.h
     ? p.follow
@@ -318,6 +298,49 @@ function footTarget(p, t) {
   const future = ball.x + ball.vx * t;
   return future - facing(p) * (p.h ? 70 : 73);
 }
+
+// Search the descending arc for a palm contact inside Sora's court. Pick the
+// jump speed from the desired height and flight time, leaving room for a run-up.
+function prepareAttack(p, smash) {
+  if (smash) p.swing = 2;
+  if (p.approach || p.h || p.vy || p.rescue) return;
+  p.crouch = 0;
+  let best = null,
+    cost = Infinity;
+  for (let time = 0.055; time < 1.85; time += 1 / 120) {
+    const y = ball.y + ball.vy * time + (gravity * time * time) / 2;
+    if (ball.vy + gravity * time < 12) continue;
+    if (y > 431) break;
+    // On a low, fast return rotate the same hitting arm farther forward.
+    const height = Math.max(48, 409 - y);
+    const angle = y <= 361 ? 0 : 0.625 + Math.asin((y - 397) / 61.4);
+    const reach = 20 + 61.4 * Math.cos(angle - 0.625);
+    const x = ball.x + ball.vx * time - reach;
+    if (x < 35 || x > 548 || height > 207) continue;
+    const distance = Math.abs(x - p.x);
+    if (distance > 960 * Math.max(0, time - 0.04) + 9) continue;
+    let air = Math.min(time, 0.94 * Math.sqrt((2 * height) / jumpG));
+    if (
+      time > 0.19 &&
+      height / (time - 0.095) + (jumpG * (time - 0.095)) / 2 < 800
+    )
+      air = Math.min(air, time - 0.095);
+    const speed = height / air + (jumpG * air) / 2;
+    if (speed > 840) continue;
+    const score =
+      angle * 60 +
+      (distance / time) * 0.14 +
+      Math.abs(height - 112) +
+      Math.max(0, x - 475) * 0.85;
+    if (score < cost) {
+      cost = score;
+      best = { x, time, left: time - air, speed, angle };
+    }
+  }
+  p.approach = best;
+  // Low balls can still be saved by a forearm pass.
+  if (!best) p.rescue = true;
+}
 function move(p, dt, receiving) {
   const ai = p.i;
   p.swing = Math.max(0, p.swing - dt);
@@ -329,14 +352,16 @@ function move(p, dt, receiving) {
     p.crouch = Math.max(0, p.crouch - dt);
     if (!p.crouch && phase === "play") p.vy = 640;
   }
+  if (!receiving) {
+    p.approach = null;
+    p.rescue = false;
+  }
   if (p.approach) {
-    p.approach.left -= dt;
-    if (!receiving) p.approach = null;
-    else if (p.approach.left <= 0) {
-      p.vy = 640;
-      p.approach = null;
-      p.swing = 0.82;
-    }
+    const plan = p.approach;
+    plan.time -= dt;
+    plan.left -= dt;
+    if (!p.h && plan.left <= 0) p.vy = plan.speed;
+    if (plan.time < -0.045) p.approach = null;
   }
   const wasUp = p.h > 0;
   p.h = Math.max(0, p.h + p.vy * dt - (jumpG * dt * dt) / 2);
@@ -348,9 +373,11 @@ function move(p, dt, receiving) {
     p.hit = null;
     p.pose = 0;
   }
-  const ready = receiving && (ai || keys.has("a") || p.buffer > 0);
+  const ready =
+    receiving && (ai || (p.rescue && p.swing) || keys.has("a") || p.buffer > 0);
   const active = receiving && (p.h ? p.swing > 0 : ready || p.approach);
-  const t = (p.until = receiving ? intercept(p, p.h > 0) : 1);
+  const t = (p.until =
+    p.approach?.time ?? (receiving ? intercept(p, p.h > 0) : 1));
   const target = p.approach ? p.approach.x : footTarget(p, t);
   const error = target - p.x;
   let v = ai
@@ -361,18 +388,24 @@ function move(p, dt, receiving) {
       )
     : direction() * 446;
   // A short, visible adjustment step absorbs small timing and positioning errors.
-  if (
+  const guided = p.approach || p.rescue;
+  if (guided && t > 0) {
+    v = clamp(error / Math.max(0.018, t * 0.61), -960, 960);
+  } else if (
     active &&
     t > 0 &&
-    (t < 0.34 || p.approach) &&
+    t < 0.34 &&
     Math.abs(error) < (ai ? 80 : p.swing ? 218 : 139) &&
     (!ai || p.think <= 0)
   ) {
-    const eta = p.approach ? p.approach.left + 0.11 : t;
-    v = clamp(error / Math.max(0.035, eta * 0.52), -560, 560);
+    v = clamp(error / Math.max(0.035, t * 0.52), -560, 560);
   }
   if (p.pose > 0.15 || phase === "point") v = 0;
-  p.v = approach(p.v, v, dt * (active && t < 0.34 ? 7800 : p.h ? 3000 : 4700));
+  p.v = approach(
+    p.v,
+    v,
+    dt * (guided ? 16500 : active && t < 0.34 ? 7800 : p.h ? 3000 : 4700),
+  );
   const old = p.x;
   p.x = clamp(p.x + dt * p.v, ai ? 696 : 35, ai ? 1245 : 584);
   p.run = (p.x - old) / dt;
@@ -435,6 +468,8 @@ function strike(p, smash) {
   phase = "play";
   $("#serve").hidden = true;
   p.angle = armAngle(p);
+  p.approach = null;
+  p.rescue = false;
   p.follow = smash;
   p.pose = 0.27;
   p.hit = smash ? "spike" : "pass";
@@ -488,6 +523,9 @@ function step(dt) {
   }
   slow = Math.max(0, slow - dt);
   if (slow) dt *= 1 - 0.62 * smooth(slow / 0.17);
+  // Give the second button a forgiving window when jump was pressed first.
+  const plan = team[0].approach;
+  if (plan && !team[0].swing && plan.time > 0 && plan.time < 0.14) dt *= 0.38;
   clock += dt;
   if (impact) impact.age += dt;
   for (const a of particles) {
@@ -555,6 +593,8 @@ function step(dt) {
     const t = intercept(ai, true);
     if (Number.isFinite(t) && !b.gust) ai.aim = footTarget(ai, t);
   }
+  if (!incoming && keys.has("z") && !you.swing && !you.h)
+    prepareAttack(you, true);
   move(you, dt, !incoming);
   move(ai, dt, incoming);
   if (b.magic && Math.random() < dt * 85) {
@@ -1106,9 +1146,14 @@ function render() {
   document
     .querySelectorAll("meter")
     .forEach((m, i) => (m.value = team[i].charge));
-  document
-    .querySelectorAll("[data-key]")
-    .forEach((e) => e.classList.toggle("held", keys.has(e.dataset.key)));
+  document.querySelectorAll("[data-key]").forEach((e) => {
+    const queued =
+      e.dataset.key === "z" &&
+      phase === "play" &&
+      ball.last === 1 &&
+      team[0].swing > 0;
+    e.classList.toggle("held", keys.has(e.dataset.key) || queued);
+  });
 }
 let audio,
   beat = 0,

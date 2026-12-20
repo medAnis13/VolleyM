@@ -20,7 +20,8 @@ Les boutons en bas du terrain permettent aussi de jouer au toucher. Les jauges s
 ## Lire la trajectoire
 
 - **Manchette** — Le repère au sol indique où placer les pieds de Sora. Il passe au turquoise quand tu es proche. Maintiens A ou appuie juste avant la réception. Le jeu garde ton appui en mémoire pendant 320 ms.
-- **Smash** — Avance vers la balle et appuie sur Z quand elle commence à redescendre. Sora ajuste ses derniers pas et son impulsion dans la limite de sa vitesse. Tu peux aussi presser Espace et Z ensemble, dans les deux ordres. Pour choisir toi-même le moment du saut, utilise Espace puis Z en l’air.
+- **Smash assisté** — Dès que Ren renvoie le ballon, appuie une fois sur Z. Sora court, règle la hauteur du saut et frappe automatiquement. La touche Z reste jaune jusqu’à la frappe. Tu peux viser avec les flèches sans interrompre la course.
+- **Espace puis Z** — Espace prépare le saut en fonction de la balle reçue. Le jeu ralentit brièvement avant le contact pour te laisser appuyer sur Z. Tu peux aussi presser les deux touches ensemble. Si la balle est trop basse ou trop loin pour un smash, Sora tente une manchette de secours avec Z.
 - **Contact** — Le ballon doit toucher les avant-bras ou la paume. Un ballon passé derrière le joueur est perdu. Le bord supérieur du filet peut dévier une frappe basse.
 
 ## Caméra et ballon

@@ -120,3 +120,45 @@ test("Z en plein saut conserve la vitesse verticale", () => {
   assert.ok(p.swing>0)
  `);
 });
+
+test("Sora couvre les services courts et longs sans déplacement manuel", () => {
+  match(`
+ for(const aim of [.02,.5,.98])for(const pos of [175,445])for(const early of [true,false]){
+   restart();setup(1);team[0].x=pos;Math.random=()=>aim
+   serve()
+   for(let j=0;j<120&&phase==="toss";j++)step(tick)
+   if(early){press("z");keys.clear()}
+   else{
+     simulate(.54);press(" ");keys.clear()
+     simulate(.32);press("z");keys.clear()
+   }
+   for(let j=0;j<430&&ball.last;j++)step(tick)
+   assert.equal(team[0].hit,"spike")
+   assert.ok(touches(team[0]))
+   assert.ok(ball.vx>0)
+ }
+ `);
+});
+test("Le saut seul laisse le temps de déclencher Z en l'air", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
+ press(" ");keys.clear();simulate(.32)
+ assert.ok(team[0].h>0)
+ assert.equal(ball.last,1)
+ press("z");keys.clear()
+ for(let j=0;j<80&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"spike")
+ assert.ok(touches(team[0]))
+ `);
+});
+test("Sur une balle trop basse, Z sauve l'échange en manchette", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:502,y:442,vx:-625,vy:410,last:1})
+ press("z");keys.clear()
+ for(let j=0;j<80&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"pass")
+ assert.ok(touches(team[0]))
+ `);
+});
