@@ -263,7 +263,8 @@ test("Double A sauve une balle éloignée des deux côtés et Sora se relève", 
  assert.equal(p.hit,"pass")
  assert.ok(touches(p))
  assert.ok(ball.vx>0&&ball.vy<0)
- simulate(.53)
+ assert.ok(impact.heroic&&slow>0)
+ simulate(.9)
  assert.equal(p.dive,null)
  for(let j=0;j<240&&ball.x<640;j++)step(tick)
  assert.ok(ball.x>640)
@@ -301,5 +302,76 @@ test("Le dernier point montre les deux réactions avant la fin", () => {
  simulate(.7)
  assert.equal(phase,"end")
  assert.equal(team[1].score,7)
+ `);
+});
+
+test("Maintenir Z accélère le smash, le relâcher au cercle doré ajoute le bonus parfait", () => {
+  match(`
+ const speeds=[]
+ for(const mode of ["tap","charge","perfect"]){
+   restart();setup(1);serve()
+   while(phase==="toss")step(tick)
+   press("z")
+   if(mode==="tap")release("z")
+   for(let j=0;j<500&&ball.last;j++){
+     if(mode==="perfect"&&team[0].approach?.time<.10)release("z")
+     step(tick)
+   }
+   assert.equal(team[0].hit,"spike")
+   assert.equal(impact.perfect,mode==="perfect")
+   speeds.push(ball.vy)
+ }
+ assert.ok(speeds[2]>speeds[1]&&speeds[1]>speeds[0])
+ `);
+});
+test("A au dernier instant arme la contre-attaque pour un seul smash", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:420,y:475,vx:-380,vy:430,last:1})
+ press("a")
+ for(let j=0;j<80&&ball.last;j++)step(tick)
+ assert.ok(team[0].boost)
+ Object.assign(ball,{x:490,y:212,last:1})
+ strike(team[0],true)
+ assert.ok(impact.bonus>0)
+ assert.equal(team[0].boost,false)
+ `);
+});
+test("Z puis A dépose une feinte derrière le filet", () => {
+  match(`
+ setup(1);serve();while(phase==="toss")step(tick)
+ press("z");simulate(.4);press("a")
+ for(let j=0;j<450&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"tip")
+ assert.ok(touches(team[0]))
+ while(ball.x<640)advance(tick)
+ assert.ok(ball.y<360)
+ while(ball.y<ground)advance(tick)
+ assert.ok(Math.abs(ball.x-735)<5)
+ `);
+});
+test("Espace au filet intercepte le smash à la main", () => {
+  match(`
+ phase="play";team[0].x=545
+ Object.assign(ball,{x:840,y:214,last:1})
+ strike(team[1],true)
+ press(" ")
+ for(let j=0;j<200&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"block")
+ assert.ok(touches(team[0]))
+ assert.ok(ball.vx>0)
+ `);
+});
+test("L'intensité augmente, plafonne et se réinitialise au service", () => {
+  match(`
+ phase="play"
+ const pace=[]
+ for(let j=0;j<15;j++){
+   Object.assign(ball,{x:j%2?890:390,y:515})
+   strike(team[j%2],false);pace.push(intensity())
+ }
+ assert.ok(pace[1]<pace[4]&&pace[4]<pace[8])
+ assert.equal(pace[14],1)
+ setup(1);assert.equal(rally,0);assert.equal(intensity(),0)
  `);
 });

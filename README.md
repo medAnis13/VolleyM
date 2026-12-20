@@ -10,8 +10,10 @@ Ouvrir `index.html` dans un navigateur moderne ou démarrer un serveur dans ce d
 | --- | --- |
 | ← → | Se déplacer et orienter la frappe vers une zone courte ou longue |
 | A | Servir, puis maintenir pour réceptionner à proximité du ballon |
-| Espace | Sauter |
+| Espace | Sauter ou contrer près du filet |
 | Z | Déclencher un smash, avec saut automatique depuis le sol |
+| Z maintenu | Charger la frappe pendant la course et le saut |
+| Z puis A | Feinter en déposant le ballon juste derrière le filet |
 | A × 2 | Plonger vers une balle éloignée, devant ou derrière Sora |
 | Z × 2 | Ajouter le vent à la frappe quand la jauge turquoise est pleine |
 | Échap | Pause, aide et reprise |
@@ -27,6 +29,15 @@ Les doubles appuis fonctionnent au clavier et au toucher. Relâche la touche ent
 - **Espace puis Z** — Espace prépare le saut en fonction de la balle reçue. Le jeu ralentit brièvement avant le contact pour te laisser appuyer sur Z. Tu peux aussi presser les deux touches ensemble. Si la balle est trop basse ou trop loin pour un smash, Sora tente une manchette de secours avec Z.
 - **Trajectoires** — Services et manchettes montent haut pour préparer le saut. Un smash descend dès le contact. Si une visée courte ferait toucher le filet, Sora vise plus loin.
 - **Contact** — Le ballon doit toucher les avant-bras ou la paume. Un ballon passé derrière le joueur est perdu. Le bord supérieur du filet peut dévier une frappe basse.
+
+## Prendre l’avantage
+
+- **Smash parfait** — Maintiens Z dès le retour de Ren pour remplir la barre au-dessus de Sora. Relâche Z quand le cercle doré apparaît autour du ballon. Une pression simple sur Z au même instant fonctionne aussi. Même si tu manques le timing, le smash assisté reste actif.
+- **Réception parfaite** — Debout, appuie sur A au cercle doré. L’indication « SMASH + » signale que ton prochain smash sera renforcé pendant cet échange.
+- **Feinte** — Si Ren reste en fond de terrain, prépare un smash avec Z puis appuie sur A avant le contact, sans activer le vent.
+- **Contre** — Avance au filet pendant que Ren prépare sa frappe. Dès que « ESPACE · CONTRE » apparaît, appuie sur Espace. Sora ajuste son saut pour intercepter le smash à deux mains.
+- **Sauvetage héroïque** — Un plongeon lointain ou de dernière seconde qui relève une balle au ras du sol déclenche un ralenti.
+- **Échanges intenses** — À partir de la troisième frappe après le service, le jeu accélère progressivement jusqu’à 18 %, la musique gagne en rythme et les effets lumineux s’intensifient. Le rythme revient à la normale au point suivant.
 
 ## Caméra et ballon
 
