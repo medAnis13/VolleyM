@@ -87,3 +87,36 @@ test("Même échange à 30, 60 et 144 images par seconde", () => {
   for (const [x, y] of trajectories)
     assert.ok(Math.hypot(x - trajectories[0][0], y - trajectories[0][1]) < 3);
 });
+test("Espace et Z déclenchent un seul saut dans les deux ordres", () => {
+  for (const first of [" ", "z"]) {
+    for (const ms of [0, 25, 60, 90])
+      match(`
+   phase="play"
+   Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
+   press("${first}");simulate(${ms}/1000)
+   press("${first === "z" ? " " : "z"}")
+   let jumps=0,spikes=0
+   for(let j=0;j<390;j++){
+     const wasUp=team[0].h>0,old=impact
+     step(tick)
+     if(!wasUp&&team[0].h>0)jumps++
+     if(old!==impact&&team[0].hit==="spike"){
+       assert.ok(touches(team[0]))
+       spikes++
+     }
+   }
+   assert.equal(jumps,1)
+   assert.equal(spikes,1)
+  `);
+  }
+});
+test("Z en plein saut conserve la vitesse verticale", () => {
+  match(`
+  phase="play";press(" ");simulate(.23)
+  const p=team[0],speed=p.vy
+  assert.ok(p.h>0)
+  press("z")
+  assert.equal(p.vy,speed)
+  assert.ok(p.swing>0)
+ `);
+});

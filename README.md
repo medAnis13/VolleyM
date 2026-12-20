@@ -20,8 +20,12 @@ Les boutons en bas du terrain permettent aussi de jouer au toucher. Les jauges s
 ## Lire la trajectoire
 
 - **Manchette** — Le repère au sol indique où placer les pieds de Sora. Il passe au turquoise quand tu es proche. Maintiens A ou appuie juste avant la réception. Le jeu garde ton appui en mémoire pendant 320 ms.
-- **Smash** — Avance vers la balle et appuie sur Z quand elle commence à redescendre. Sora ajuste ses derniers pas et son impulsion dans la limite de sa vitesse. Pour choisir toi-même le moment du saut, utilise Espace puis Z en l’air.
+- **Smash** — Avance vers la balle et appuie sur Z quand elle commence à redescendre. Sora ajuste ses derniers pas et son impulsion dans la limite de sa vitesse. Tu peux aussi presser Espace et Z ensemble, dans les deux ordres. Pour choisir toi-même le moment du saut, utilise Espace puis Z en l’air.
 - **Contact** — Le ballon doit toucher les avant-bras ou la paume. Un ballon passé derrière le joueur est perdu. Le bord supérieur du filet peut dévier une frappe basse.
+
+## Caméra et ballon
+
+Les smashs et les pouvoirs déclenchent un zoom qui suit le ballon. Pour désactiver les zooms et alléger les effets, active la réduction des animations dans ton système puis recharge le jeu. Canvas affiche une sphère en rotation avec un éclairage fixe et une ombre au sol.
 
 ## Tests
 

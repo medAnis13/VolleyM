@@ -25,6 +25,7 @@ const player = (i) => ({
   buffer: 0,
   follow: false,
   approach: null,
+  crouch: 0,
   hit: null,
   land: 0,
   swing: 0,
@@ -43,11 +44,16 @@ let team = [player(0), player(1)],
   particles = [],
   trail = [],
   notice = "";
+const shots = [];
+function cinematic(kind) {
+  shots.push({ kind, x: ball.x, y: ball.y, age: 0 });
+}
 function setup(i) {
   server = i;
   phase = "serve";
   delay = 1.35;
   trail = [];
+  shots.length = 0;
   slow = 0;
   freeze = 0;
   impact = null;
@@ -120,11 +126,10 @@ function press(k) {
     return;
   }
   if (phase !== "play") return;
-  if (k === " " && !p.h) {
-    p.approach = null;
-    p.vy = 640;
-  }
+  // Let both key orders share the same anticipation and a single take-off.
+  if (k === " " && !p.h && !p.vy && !p.approach) p.crouch = 0.095;
   if (k === "z" && !p.h && !p.approach) {
+    p.crouch = 0;
     const t = intercept(p, false);
     if (ball.last === 1 && t < 0.96 && t > 0.21) {
       // Time the take-off to meet a descending ball at a reachable height.
@@ -132,7 +137,7 @@ function press(k) {
         300,
         ball.y - Math.min(0, ball.vy) ** 2 / (2 * gravity) + 12,
       );
-      const alignment = clamp((p.x + 73 - ball.x) / ball.vx, 0, t);
+      const alignment = clamp((p.x + 70 - ball.x) / ball.vx, 0, t);
       const meetY = clamp(
         Math.max(
           high,
@@ -146,10 +151,10 @@ function press(k) {
           ball.vy) /
         gravity;
       const rise =
-        (640 - Math.sqrt(640 ** 2 - 2 * jumpG * (406 - meetY))) / jumpG;
+        (640 - Math.sqrt(640 ** 2 - 2 * jumpG * (409 - meetY))) / jumpG;
       p.approach = {
-        left: clamp(time - rise, 0, 0.4),
-        x: ball.x + ball.vx * time - 73,
+        left: clamp(time - rise, 0, 0.32),
+        x: ball.x + ball.vx * time - 70,
       };
     } else p.vy = 640;
   }
@@ -164,8 +169,9 @@ function press(k) {
   ) {
     p.charge = 0;
     ball.magic = true;
+    cinematic("wind");
     const remaining =
-      (Math.sqrt(ball.vy ** 2 + 2 * gravity * (588 - ball.y)) - ball.vy) /
+      (Math.sqrt(ball.vy ** 2 + 2 * gravity * (ground - ball.y)) - ball.vy) /
       gravity;
     const landing = ball.x + ball.vx * remaining;
     const goal = landing < 960 ? 1190 : 750;
@@ -225,7 +231,8 @@ function burst(x, y, color) {
 }
 // Local coordinates are measured from the player's feet, towards the net and up.
 // The same joints drive the sprite pivots and the collision capsules.
-const radius = 23,
+const radius = 17,
+  ground = floor - radius,
   scale = 0.408,
   jumpG = 1120;
 const facing = (p) => (p.i ? -1 : 1);
@@ -236,14 +243,14 @@ const smooth = (x) => {
 const approach = (a, b, d) => a + clamp(b - a, -d, d);
 const breath = (p) => Math.sin(clock * 3 + p.i) * 2;
 function held(p) {
-  return { x: p.x + facing(p) * 62, y: floor - 96 + breath(p) };
+  return { x: p.x + facing(p) * 58, y: floor - 92 + breath(p) };
 }
 function serve() {
   phase = "toss";
   delay = 0.32;
   $("#serve").hidden = true;
   Object.assign(ball, held(team[server]), {
-    vx: facing(team[server]) * 47,
+    vx: facing(team[server]) * 49,
     vy: -155,
   });
 }
@@ -302,14 +309,14 @@ function touches(p) {
 function intercept(p, air) {
   const g = air ? gravity - jumpG : gravity;
   const speed = ball.vy + (air ? p.vy : 0);
-  const gap = floor - (air ? 204 + p.h : 95) - ball.y;
+  const gap = floor - (air ? 201 + p.h : 90) - ball.y;
   const disc = speed * speed + 2 * g * gap;
   if (disc < 0 || speed + Math.sqrt(disc) <= 0) return Infinity;
   return Math.max(0, (2 * gap) / (speed + Math.sqrt(disc)));
 }
 function footTarget(p, t) {
   const future = ball.x + ball.vx * t;
-  return future - facing(p) * (p.h ? 73 : 77);
+  return future - facing(p) * (p.h ? 70 : 73);
 }
 function move(p, dt, receiving) {
   const ai = p.i;
@@ -318,6 +325,10 @@ function move(p, dt, receiving) {
   p.pose = Math.max(0, p.pose - dt);
   if (!p.pose) p.hit = null;
   p.land = Math.max(0, p.land - dt);
+  if (p.crouch > 0) {
+    p.crouch = Math.max(0, p.crouch - dt);
+    if (!p.crouch && phase === "play") p.vy = 640;
+  }
   if (p.approach) {
     p.approach.left -= dt;
     if (!receiving) p.approach = null;
@@ -370,6 +381,7 @@ function move(p, dt, receiving) {
     ready &&
     !p.h &&
     !p.approach &&
+    !p.crouch &&
     t < 0.22 &&
     Math.abs(error) < 185
   );
@@ -408,14 +420,14 @@ function strike(p, smash) {
       Math.sqrt(
         Math.max(
           0,
-          (2 * (b.y + (588 - b.y) * f - 351)) / (gravity * f * (1 - f)),
+          (2 * (b.y + (ground - b.y) * f - 351)) / (gravity * f * (1 - f)),
         ),
       ),
     );
   t = Math.min(t, 1.76);
   Object.assign(b, {
     vx: (target - b.x) / t,
-    vy: (588 - b.y) / t - (gravity * t) / 2,
+    vy: (ground - b.y) / t - (gravity * t) / 2,
     last: i,
     magic: fire,
     gust: 0,
@@ -428,7 +440,7 @@ function strike(p, smash) {
   p.hit = smash ? "spike" : "pass";
   p.reach = false;
   p.buffer = 0;
-  freeze = smash ? 0.066 : 0.044;
+  freeze = smash ? 0.032 : 0.036;
   impact = {
     x: b.x,
     y: b.y,
@@ -441,7 +453,10 @@ function strike(p, smash) {
 
   p.swing = 0;
   if (fire) p.charge = 0;
-  if (smash) slow = 0.22;
+  if (smash) {
+    slow = 0.23;
+    cinematic(fire ? "fire" : "smash");
+  }
   burst(b.x, b.y, smash ? colors[i] : "#fff3ae");
   tone(smash ? 220 : 350, 0.16, 0.22, "triangle", 55);
   // Ren commits to a landing position after reacting to the shot.
@@ -465,12 +480,14 @@ function point(i) {
 }
 function step(dt) {
   if (paused) return;
+  for (const shot of shots) shot.age += dt;
+  while (shots.length && shots[0].age > 0.85) shots.shift();
   if (freeze > 0) {
     freeze = Math.max(0, freeze - dt);
     return;
   }
   slow = Math.max(0, slow - dt);
-  if (slow) dt *= 1 - 0.73 * smooth(slow / 0.115);
+  if (slow) dt *= 1 - 0.62 * smooth(slow / 0.17);
   clock += dt;
   if (impact) impact.age += dt;
   for (const a of particles) {
@@ -485,10 +502,10 @@ function step(dt) {
   for (const p of team) p.charge = Math.min(1, p.charge + dt / 7);
   if (phase === "point") {
     for (const p of team) move(p, dt, false);
-    if (b.y < 588 || b.vy < 0) {
+    if (b.y < ground || b.vy < 0) {
       advance(dt);
-      if (b.y >= 588) {
-        b.y = 588;
+      if (b.y >= ground) {
+        b.y = ground;
         b.vy = b.vy > 75 ? -b.vy * 0.35 : 0;
         b.vx *= 0.6;
       }
@@ -553,8 +570,8 @@ function step(dt) {
   }
   if (b.gust && b.x > 640) b.vx += b.gust * dt;
   advance(dt);
-  if (b.x < 23 || b.x > 1257) {
-    b.x = clamp(b.x, 23, 1257);
+  if (b.x < radius || b.x > 1280 - radius) {
+    b.x = clamp(b.x, radius, 1280 - radius);
     b.vx *= -0.66;
     b.gust = 0;
   }
@@ -589,8 +606,8 @@ function step(dt) {
     strike(p, attack);
     return;
   }
-  if (b.y >= 588) {
-    b.y = 588;
+  if (b.y >= ground) {
+    b.y = ground;
     b.vy = -Math.abs(b.vy) * 0.38;
     b.vx *= 0.22;
     trail = [];
@@ -686,8 +703,10 @@ function athlete(p) {
     c.translate(0, 491 - foot - 8 * (1 - cycle * cycle));
   }
   if (frame === 3 && p.h < 40) c.translate(0, 89 * (1 - smooth(p.h / 40)));
-  if (frame === 0 && p.approach)
-    c.scale(1, 1 - 0.13 * smooth(1 - p.approach.left / 0.16));
+  if (frame === 0 && (p.approach || p.crouch)) {
+    const remaining = p.approach ? p.approach.left : p.crouch;
+    c.scale(1, 1 - 0.095 * smooth(1 - remaining / 0.095));
+  }
   c.translate(-anchor, -496);
   const dy = i ? 512 : 0;
   // Clip the moving limb at its joint. Draw the sleeve over the pivot.
@@ -780,13 +799,193 @@ function athlete(p) {
     c.fill();
   }
 }
+// Orthographic projection of a spinning sphere. The light stays in world space.
+// Cache a rotation cycle so each frame only costs a drawImage after warm-up.
+const textures = new Map();
+function ballSurface(spin) {
+  const tau = 2 * Math.PI;
+  const index = ((Math.round((spin * 120) / tau) % 120) + 120) % 120;
+  if (textures.has(index)) return textures.get(index);
+  const tex = document.createElement("canvas");
+  const n = (tex.width = tex.height = 80);
+  const ctx = tex.getContext("2d"),
+    pixels = ctx.createImageData(n, n);
+  const a = (index * tau) / 120,
+    cs = Math.cos(a),
+    sn = Math.sin(a);
+  for (let row = 0; row < n; row++)
+    for (let col = 0; col < n; col++) {
+      const x = ((col + 0.5) * 2) / n - 1,
+        y = ((row + 0.5) * 2) / n - 1;
+      const r = x * x + y * y;
+      if (r > 1) continue;
+      const z = Math.sqrt(1 - r);
+      const u = cs * x + sn * z,
+        v = cs * z - sn * x;
+      const latitude = 0.8 * y + 0.6 * v;
+      const phase =
+        (3 * (Math.atan2(u, 0.8 * v - 0.6 * y) + latitude * 0.83)) / tau;
+      const panel = phase - Math.floor(phase);
+      const seam = Math.min(
+        panel,
+        1 - panel,
+        Math.abs(panel - 0.34),
+        Math.abs(panel - 0.65),
+      );
+      const rgb =
+        panel < 0.34
+          ? [255, 206, 27]
+          : panel < 0.65
+            ? [31, 97, 195]
+            : [255, 255, 248];
+      const light = 0.56 + 0.47 * Math.max(0, -0.43 * x - 0.64 * y + 0.63 * z);
+      const shine = 105 * Math.max(0, -0.32 * x - 0.43 * y + 0.844 * z) ** 34;
+      const shade =
+        light *
+        (0.67 + 0.33 * smooth(seam / 0.028)) *
+        (0.36 + 0.64 * smooth((1 - r) * 9));
+      const offset = (row * n + col) * 4;
+      for (let j = 0; j < 3; j++)
+        pixels.data[offset + j] =
+          rgb[j] * shade + shine + (j === 2 ? 18 : 0) * (1 - light);
+      pixels.data[offset + 3] = 255 * smooth((1 - r) * 21);
+    }
+  ctx.putImageData(pixels, 0, 0);
+  textures.set(index, tex);
+  return tex;
+}
+
+const reduced = window.matchMedia?.(
+  "(prefers-reduced-motion: reduce)",
+)?.matches;
+function camera() {
+  if (reduced) return;
+  let weight = 0,
+    amount = 0,
+    cx = 0,
+    cy = 0;
+  for (const shot of shots) {
+    const power = shot.kind !== "smash";
+    const k =
+      smooth(shot.age / 0.13) *
+      (1 - smooth((shot.age - 0.13) / (power ? 0.54 : 0.38)));
+    const strength = k * (power ? 0.31 : 0.21);
+    const follow = 0.78 * smooth(shot.age / 0.46);
+    cx += strength * (shot.x + (ball.x - shot.x) * follow);
+    cy += strength * (shot.y + (ball.y - shot.y) * follow);
+    weight += strength;
+    amount = Math.max(amount, strength);
+  }
+  if (!weight) return;
+  // Blend focal points when a power follows a smash, keeping the ball in frame.
+  const pivotX = clamp((2 * cx) / weight - 640, 0, 1280);
+  const pivotY = clamp((1.4 * cy) / weight - 144, 0, 720);
+  const left = clamp(55 - ball.x * (1 + amount), -1280 * amount, 0);
+  const right = clamp(1225 - ball.x * (1 + amount), -1280 * amount, 0);
+  const bottom = clamp(632 - ball.y * (1 + amount), -720 * amount, 0);
+  c.translate(
+    clamp(-pivotX * amount, left, right),
+    Math.min(bottom, -pivotY * amount),
+  );
+  c.scale(1 + amount, 1 + amount);
+}
+function shockwaves() {
+  for (const { age, x, y, kind } of shots) {
+    const wind = kind === "wind",
+      fire = kind === "fire";
+    const t = age / (wind ? 0.62 : 0.44);
+    if (t >= 1) continue;
+    const color = fire ? "#ff6428" : wind ? "#42ffe3" : "#ffe076";
+    c.save();
+    c.translate(x, y);
+    c.globalAlpha = (1 - t) ** 2 * (reduced ? 0.24 : 0.84);
+    c.globalCompositeOperation = "lighter";
+    const glow = c.createRadialGradient(0, 0, 0, 0, 0, 155);
+    glow.addColorStop(0, "#fff9cf");
+    glow.addColorStop(0.28, color + "98");
+    glow.addColorStop(1, color + "00");
+    oval(0, 0, 155, 155, glow);
+    c.globalCompositeOperation = "source-over";
+    const radius = 24 + 160 * (1 - (1 - t) ** 2);
+    c.rotate(wind ? t * 4 : fire ? -0.45 : 0.35);
+    if (!wind && !reduced) {
+      for (let i = 0; i < 24; i++) {
+        c.rotate(Math.PI / 12);
+        const length = (i % 3 === 0 ? 135 : 56) + 30 * Math.sin(i * 31);
+        c.fillStyle = i % 2 ? color : "#fffed8";
+        c.beginPath();
+        c.moveTo(radius * 0.55, -3);
+        c.lineTo(radius + length, 0);
+        c.lineTo(radius * 0.55, 3);
+        c.fill();
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      c.rotate(2.094);
+      c.strokeStyle = i === 1 ? "white" : color;
+      c.lineWidth = (1 - t) * (wind ? 9 : 5);
+      c.beginPath();
+      c.ellipse(0, 0, radius, radius * (wind ? 0.56 : 0.94), 0, -0.6, 1.3);
+      c.stroke();
+    }
+    c.restore();
+  }
+}
+function wake(b) {
+  const fire = b.last === 1;
+  const power = b.magic;
+  const spike = impact?.smash && impact.age < 0.42;
+  if (!power && !spike) return;
+  c.save();
+  c.translate(b.x, b.y);
+  c.rotate(Math.atan2(b.vy, b.vx));
+  const len = Math.min(1, (impact?.age ?? 1) / 0.135) * (power ? 184 : 112);
+  const color = power ? (fire ? "#ff521b" : "#19f4dc") : "#ffdc54";
+  c.globalAlpha = power ? 0.94 : 1 - smooth(impact.age / 0.42);
+  const g = c.createLinearGradient(-len, 0, 0, 0);
+  g.addColorStop(0, color + "00");
+  g.addColorStop(0.63, color);
+  g.addColorStop(1, "#fffed3");
+  c.fillStyle = g;
+  c.shadowColor = color;
+  c.shadowBlur = 12;
+  for (let j = -1; j <= 1; j++) {
+    const wave = Math.sin(clock * 23 + j * 7);
+    const tip = j * 17 + wave * (fire ? 22 : 35);
+    c.beginPath();
+    c.moveTo(2, j * 14);
+    c.bezierCurveTo(
+      -len * 0.34,
+      j * 38 + wave * 13,
+      -len * 0.7,
+      -tip,
+      -len * (1 - 0.18 * Math.abs(j)),
+      tip,
+    );
+    c.quadraticCurveTo(-len * 0.55, j * 9 - wave * 20, 0, j * 7);
+    c.fill();
+  }
+  c.shadowBlur = 0;
+  if (power && !fire) {
+    for (let j = 0; j < 3; j++) {
+      const f = (clock * 3 + j / 3) % 1;
+      c.strokeStyle = "rgba(225,255,255," + (1 - f) + ")";
+      c.lineWidth = 2.8;
+      c.beginPath();
+      c.ellipse(-len * f, 0, 7 + 9 * f, 17 + 23 * f, 0.25, -1.7, 3.8);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
 function volleyball() {
   const b = ball;
   const low = clamp(b.y / floor, 0, 1);
   oval(
     b.x,
     610,
-    13 + 10 * low,
+    radius * (1.34 - 0.44 * low),
     3 + low,
     "rgba(74,38,25," + (0.12 + 0.32 * low) + ")",
   );
@@ -798,7 +997,7 @@ function volleyball() {
       const f = 1 - (clock - at) / (b.magic ? 0.16 : 0.11);
       if (f <= 0) break;
       c.globalAlpha = f * (b.magic ? 0.66 : 0.38);
-      line(lastX, lastY, x, y, b.magic ? colors[b.last] : "#fff9df", f * 31);
+      line(lastX, lastY, x, y, b.magic ? colors[b.last] : "#fff9df", f * 22);
       lastX = x;
       lastY = y;
     }
@@ -822,28 +1021,7 @@ function volleyball() {
     c.stroke();
     c.restore();
   }
-  if (b.magic && phase === "play") {
-    c.save();
-    c.translate(b.x, b.y);
-    c.rotate(Math.atan2(b.vy, b.vx));
-    if (impact) c.scale(smooth(impact.age / 0.16), 1);
-    c.shadowColor = colors[b.last];
-    c.shadowBlur = 10;
-    for (let j = 0; j < 3; j++) {
-      c.strokeStyle = j === 1 ? "#fffbd9" : colors[b.last];
-      c.lineWidth = b.last ? 6 : 3;
-      c.beginPath();
-      c.moveTo(6, 23 * (j - 1));
-      c.quadraticCurveTo(
-        -40,
-        Math.sin(clock * 20 + j) * 45,
-        -85 - 17 * j,
-        -18 * (j - 1),
-      );
-      c.stroke();
-    }
-    c.restore();
-  }
+  if (phase === "play") wake(b);
   c.save();
   c.translate(b.x, b.y);
   if (impact && impact.age < 0.085) {
@@ -854,27 +1032,10 @@ function volleyball() {
     c.scale(1 - squash, 1 + squash * 0.76);
     c.rotate(-angle);
   }
-  c.rotate(b.spin - 0.38);
-  c.shadowColor = b.magic ? colors[b.last] : "#0d1d45";
-  c.shadowBlur = b.magic ? 34 : 7;
-  oval(0, 0, 23, 23, "#102344");
-  c.shadowBlur = 0;
-  oval(0, 0, 21.5, 21.5, "white");
-  for (const col of ["#ffcc1e", "#1754ac", "#ffcc1e"]) {
-    c.fillStyle = col;
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.quadraticCurveTo(8, -6, 5, -21);
-    c.arc(0, 0, 21.5, -1.336, -0.35);
-    c.quadraticCurveTo(14, 3, 0, 0);
-    c.fill();
-    c.rotate((Math.PI * 2) / 3);
-  }
-  const shade = c.createRadialGradient(-7, -8, 3, 0, 0, 22);
-  shade.addColorStop(0, "#ffffff60");
-  shade.addColorStop(0.63, "#ffffff00");
-  shade.addColorStop(1, "#0e184855");
-  oval(0, 0, 22, 22, shade);
+  const size = radius * (0.94 + 0.06 * low);
+  c.shadowColor = b.magic ? colors[b.last] : "#0b1c42";
+  c.shadowBlur = b.magic ? 21 : 5;
+  c.drawImage(ballSurface(b.spin), -size, -size, size * 2, size * 2);
   c.restore();
 }
 const petals = Array.from({ length: 63 }, () => [
@@ -884,10 +1045,7 @@ const petals = Array.from({ length: 63 }, () => [
 ]);
 function render() {
   c.setTransform(1.5, 0, 0, 1.5, 0, 0);
-  const zoom = 1 + Math.sin((Math.PI * slow) / 0.22) * 0.055;
-  c.translate(640, 360);
-  c.scale(zoom, zoom);
-  c.translate(-640, -360);
+  camera();
   c.drawImage(bg, 0, 0, 1280, 720);
   for (let j = 0; j < 35; j++) {
     const x = 537 + ((j * 73) % 220),
@@ -916,6 +1074,7 @@ function render() {
       c.restore();
     }
   }
+  shockwaves();
   team.forEach(athlete);
   for (const a of particles)
     line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 6);
