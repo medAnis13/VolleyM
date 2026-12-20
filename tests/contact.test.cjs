@@ -1,0 +1,89 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
+const source = fs.readFileSync(path.join(__dirname, "..", "game.js"), "utf8");
+
+// Exercise the actual game loop with a silent DOM and a repeatable opponent.
+function match(scenario) {
+  const el = { getContext: () => ({}) };
+  return vm.runInNewContext(source + "\nMath.random=()=>.5;\n" + scenario, {
+    window: {},
+    document: { querySelector: () => el, querySelectorAll: () => [] },
+    Image: class {
+      decode() {}
+    },
+    requestAnimationFrame() {},
+    assert,
+  });
+}
+
+test("Les deux services quittent réellement les avant-bras", () => {
+  match(`
+ for(const i of [0,1]){
+  setup(i);serve()
+  for(let j=0;j<120&&phase==="toss";j++)step(tick)
+  assert.equal(phase,"play")
+  assert.equal(ball.last,i)
+  assert.ok(touches(team[i]))
+  assert.ok(ball.vx*facing(team[i])>0)
+  const x=ball.x,y=ball.y
+  simulate(.03)
+  assert.equal(ball.x,x);assert.equal(ball.y,y)
+ }`);
+});
+test("Aucune réception derrière le dos ou trop loin", () => {
+  match(`
+ for(const offset of [-50,245]){
+  restart();phase="play"
+  Object.assign(ball,{x:team[0].x+offset,y:495,vx:-120,vy:630,last:1})
+  press('a');simulate(.2)
+  assert.equal(phase,"point")
+  assert.equal(team[1].score,1)
+ }`);
+});
+test("Réception anticipée sur une balle rapide même après relâchement de A", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:514,y:407,vx:-700,vy:520,last:1})
+ press("a");keys.clear()
+ for(let j=0;j<60&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"pass")
+ assert.ok(touches(team[0]))
+ assert.ok(ball.vx>0&&ball.vy<0)
+ `);
+});
+test("Le smash touche la paume et ne traverse pas le filet", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:557,y:300,vx:-450,vy:70,last:1})
+ press("z")
+ for(let j=0;j<160&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"spike")
+ assert.ok(touches(team[0]))
+ for(let j=0;j<240&&ball.x<640;j++)step(tick)
+ assert.ok(ball.x>=640&&ball.y<364)
+ `);
+});
+test("Un ballon trop bas rebondit du côté du frappeur", () => {
+  match(`
+ phase="play"
+ Object.assign(ball,{x:590,y:400,vx:650,vy:50,last:0})
+ simulate(.075)
+ assert.ok(ball.vx<0&&ball.x<640)
+ `);
+});
+test("Même échange à 30, 60 et 144 images par seconde", () => {
+  const trajectories = [30, 60, 144].map((fps) =>
+    match(`
+ serve()
+ for(let i=0;i<${fps}*2;i++)simulate(1/${fps})
+ assert.equal(ball.last,1)
+ assert.equal(ball.magic,true)
+ ;[ball.x,ball.y]
+ `),
+  );
+  for (const [x, y] of trajectories)
+    assert.ok(Math.hypot(x - trajectories[0][0], y - trajectories[0][1]) < 3);
+});

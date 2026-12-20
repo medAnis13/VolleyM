@@ -18,6 +18,15 @@ const player = (i) => ({
   charge: 1,
   pose: 0,
   run: 0,
+  v: 0,
+  stride: 0,
+  until: 1,
+  reach: false,
+  buffer: 0,
+  follow: false,
+  approach: null,
+  hit: null,
+  land: 0,
   swing: 0,
   score: 0,
 });
@@ -28,6 +37,8 @@ let team = [player(0), player(1)],
   clock = 0,
   delay = 0,
   slow = 0,
+  freeze = 0,
+  impact = null,
   paused = false,
   particles = [],
   trail = [],
@@ -38,12 +49,14 @@ function setup(i) {
   delay = 1.35;
   trail = [];
   slow = 0;
+  freeze = 0;
+  impact = null;
   team.forEach((p, j) =>
     Object.assign(p, player(j), { charge: p.charge, score: p.score }),
   );
   ball = {
-    x: team[i].x + (i ? -85 : 85),
-    y: 509,
+    ...held(team[i]),
+    sample: clock,
     vx: 0,
     vy: 0,
     spin: 0,
@@ -76,7 +89,7 @@ function panel(show) {
     : "Pause";
   $("p").innerHTML = end
     ? "Sora   " + team[0].score + " — " + team[1].score + "   Ren"
-    : "Maintiens A près du ballon pour le renvoyer.<br>Z pour smasher en hauteur. ← et → pour viser.<br>Après ta frappe, E dévie le ballon loin de Ren.<br>La jauge orange annonce son smash de feu.";
+    : "Suis le repère au sol et maintiens A pour réceptionner.<br>Appuie sur Z à la descente du ballon pour smasher.<br>Utilise ← et → pour viser.<br>Après ta frappe, E dévie le ballon loin de Ren.<br>La jauge orange annonce son smash de feu.";
   $("#resume").hidden = end;
   $("#reset").textContent = end ? "Rejouer" : "Recommencer";
 }
@@ -88,7 +101,7 @@ $("#full").onclick = () =>
     ? document.exitFullscreen()
     : document.documentElement.requestFullscreen();
 window.onblur = () => {
-  if (phase === "play") panel(true);
+  if (phase === "play" || phase === "toss") panel(true);
   keys.clear();
 };
 const direction = () =>
@@ -103,13 +116,52 @@ function press(k) {
   const p = team[0];
   if (phase === "serve" && !server && k === "a") {
     if (!audio) $("#sound").click();
-    strike(p, false);
+    serve();
     return;
   }
   if (phase !== "play") return;
-  if ((k === " " || k === "z") && !p.h) p.vy = 640;
-  if (k === "z") p.swing = 0.72;
-  if (k === "e" && p.charge >= 1 && ball.last === 0 && ball.y < 490) {
+  if (k === " " && !p.h) {
+    p.approach = null;
+    p.vy = 640;
+  }
+  if (k === "z" && !p.h && !p.approach) {
+    const t = intercept(p, false);
+    if (ball.last === 1 && t < 0.96 && t > 0.21) {
+      // Time the take-off to meet a descending ball at a reachable height.
+      const high = Math.max(
+        300,
+        ball.y - Math.min(0, ball.vy) ** 2 / (2 * gravity) + 12,
+      );
+      const alignment = clamp((p.x + 73 - ball.x) / ball.vx, 0, t);
+      const meetY = clamp(
+        Math.max(
+          high,
+          ball.y + ball.vy * alignment + (gravity * alignment ** 2) / 2,
+        ),
+        300,
+        362,
+      );
+      const time =
+        (Math.sqrt(Math.max(0, ball.vy ** 2 + 2 * gravity * (meetY - ball.y))) -
+          ball.vy) /
+        gravity;
+      const rise =
+        (640 - Math.sqrt(640 ** 2 - 2 * jumpG * (406 - meetY))) / jumpG;
+      p.approach = {
+        left: clamp(time - rise, 0, 0.4),
+        x: ball.x + ball.vx * time - 73,
+      };
+    } else p.vy = 640;
+  }
+  if (k === "z") p.swing = 0.85;
+  if (k === "a") p.buffer = 0.32;
+  if (
+    k === "e" &&
+    p.charge >= 1 &&
+    ball.last === 0 &&
+    ball.y < 490 &&
+    ball.vx > 0
+  ) {
     p.charge = 0;
     ball.magic = true;
     const remaining =
@@ -171,28 +223,192 @@ function burst(x, y, color) {
     });
   }
 }
+// Local coordinates are measured from the player's feet, towards the net and up.
+// The same joints drive the sprite pivots and the collision capsules.
+const radius = 23,
+  scale = 0.408,
+  jumpG = 1120;
+const facing = (p) => (p.i ? -1 : 1);
+const smooth = (x) => {
+  x = clamp(x, 0, 1);
+  return x * x * (3 - 2 * x);
+};
+const approach = (a, b, d) => a + clamp(b - a, -d, d);
+const breath = (p) => Math.sin(clock * 3 + p.i) * 2;
+function held(p) {
+  return { x: p.x + facing(p) * 62, y: floor - 96 + breath(p) };
+}
+function serve() {
+  phase = "toss";
+  delay = 0.32;
+  $("#serve").hidden = true;
+  Object.assign(ball, held(team[server]), {
+    vx: facing(team[server]) * 47,
+    vy: -155,
+  });
+}
+function armAngle(p) {
+  if (p.hit === "spike")
+    return (
+      p.angle * (1 - smooth((0.27 - p.pose) / 0.09)) +
+      0.98 * smooth((0.27 - p.pose) / 0.14) -
+      0.04 * smooth((0.13 - p.pose) / 0.13)
+    );
+  if (p.hit === "pass")
+    return (
+      p.angle * (1 - smooth((0.27 - p.pose) / 0.09)) -
+      0.34 * Math.sin((Math.PI * p.pose) / 0.27)
+    );
+  return p.h
+    ? p.follow
+      ? 0.94
+      : -0.94 * smooth((p.until - 0.012) / 0.165)
+    : 0.18 * smooth(p.until / 0.13);
+}
+function joints(p) {
+  const air = p.h > 0;
+  const [cx, cy] = air ? [1374, 120] : [1024, 280];
+  const origin = air ? 1354 : 926;
+  const a = armAngle(p),
+    cos = Math.cos(a),
+    sin = Math.sin(a);
+  function world(x, y) {
+    const u = x - cx,
+      v = y - cy;
+    return [
+      p.x + facing(p) * scale * (cx - origin + u * cos - v * sin),
+      floor - p.h + scale * (cy - 496 + u * sin + v * cos),
+    ];
+  }
+  return air
+    ? [world(1470, 42), world(1496, 32)]
+    : [world(1048, 306), world(1101, 350)];
+}
+function touches(p) {
+  const [[x, y], [X, Y]] = joints(p),
+    dx = X - x,
+    dy = Y - y;
+  const t = clamp(
+    ((ball.x - x) * dx + (ball.y - y) * dy) / (dx * dx + dy * dy),
+    0,
+    1,
+  );
+  return (
+    Math.hypot(ball.x - x - t * dx, ball.y - y - t * dy) <=
+    radius + (p.h ? 5 : 7)
+  );
+}
+// Descending intercept with a moving hand, including the player's jump parabola.
+function intercept(p, air) {
+  const g = air ? gravity - jumpG : gravity;
+  const speed = ball.vy + (air ? p.vy : 0);
+  const gap = floor - (air ? 204 + p.h : 95) - ball.y;
+  const disc = speed * speed + 2 * g * gap;
+  if (disc < 0 || speed + Math.sqrt(disc) <= 0) return Infinity;
+  return Math.max(0, (2 * gap) / (speed + Math.sqrt(disc)));
+}
+function footTarget(p, t) {
+  const future = ball.x + ball.vx * t;
+  return future - facing(p) * (p.h ? 73 : 77);
+}
+function move(p, dt, receiving) {
+  const ai = p.i;
+  p.swing = Math.max(0, p.swing - dt);
+  p.buffer = Math.max(0, p.buffer - dt);
+  p.pose = Math.max(0, p.pose - dt);
+  if (!p.pose) p.hit = null;
+  p.land = Math.max(0, p.land - dt);
+  if (p.approach) {
+    p.approach.left -= dt;
+    if (!receiving) p.approach = null;
+    else if (p.approach.left <= 0) {
+      p.vy = 640;
+      p.approach = null;
+      p.swing = 0.82;
+    }
+  }
+  const wasUp = p.h > 0;
+  p.h = Math.max(0, p.h + p.vy * dt - (jumpG * dt * dt) / 2);
+  p.vy = p.h ? p.vy - jumpG * dt : 0;
+  if (wasUp && !p.h) {
+    p.land = 0.16;
+    p.follow = false;
+    p.swing = 0;
+    p.hit = null;
+    p.pose = 0;
+  }
+  const ready = receiving && (ai || keys.has("a") || p.buffer > 0);
+  const active = receiving && (p.h ? p.swing > 0 : ready || p.approach);
+  const t = (p.until = receiving ? intercept(p, p.h > 0) : 1);
+  const target = p.approach ? p.approach.x : footTarget(p, t);
+  const error = target - p.x;
+  let v = ai
+    ? clamp(
+        ((receiving ? (p.think > 0 ? p.x : p.aim) : 971) - p.x) * 8,
+        -314,
+        314,
+      )
+    : direction() * 446;
+  // A short, visible adjustment step absorbs small timing and positioning errors.
+  if (
+    active &&
+    t > 0 &&
+    (t < 0.34 || p.approach) &&
+    Math.abs(error) < (ai ? 80 : p.swing ? 218 : 139) &&
+    (!ai || p.think <= 0)
+  ) {
+    const eta = p.approach ? p.approach.left + 0.11 : t;
+    v = clamp(error / Math.max(0.035, eta * 0.52), -560, 560);
+  }
+  if (p.pose > 0.15 || phase === "point") v = 0;
+  p.v = approach(p.v, v, dt * (active && t < 0.34 ? 7800 : p.h ? 3000 : 4700));
+  const old = p.x;
+  p.x = clamp(p.x + dt * p.v, ai ? 696 : 35, ai ? 1245 : 584);
+  p.run = (p.x - old) / dt;
+  p.stride += Math.abs(p.x - old) / 31;
+  p.reach = !!(
+    ready &&
+    !p.h &&
+    !p.approach &&
+    t < 0.22 &&
+    Math.abs(error) < 185
+  );
+}
+function advance(dt) {
+  const b = ball;
+  b.x += b.vx * dt;
+  b.y += b.vy * dt + (gravity * dt * dt) / 2;
+  b.vy += gravity * dt;
+  b.spin += b.vx * 0.008 * dt;
+  if (clock - b.sample >= 0.009) {
+    trail.unshift([b.x, b.y, clock]);
+    trail.length = Math.min(18, trail.length);
+    b.sample = clock;
+  }
+}
+
 function strike(p, smash) {
-  const serving = phase === "serve";
+  const serving = phase === "toss";
   const b = ball,
     i = p.i,
     fire = i && smash && p.charge >= 1;
   const target = i
-    ? 85 + Math.random() * 440
+    ? 145 + Math.random() * 372
     : direction()
       ? 955 + direction() * 205
       : team[1].x > 965
         ? 805
         : 1080;
-  let t = smash ? (fire ? 0.68 : 0.89) : 1.57;
+  let t = smash ? (fire ? 0.82 : 0.97) : 1.57;
   // Allow enough height to clear the tape on long shots.
-  let f = (640 - b.x) / (target - b.x);
+  const f = (640 - b.x) / (target - b.x);
   if (f > 0 && f < 1 && b.y > 180)
     t = Math.max(
       t,
       Math.sqrt(
         Math.max(
           0,
-          (2 * (b.y + (588 - b.y) * f - 363)) / (gravity * f * (1 - f)),
+          (2 * (b.y + (588 - b.y) * f - 351)) / (gravity * f * (1 - f)),
         ),
       ),
     );
@@ -206,7 +422,23 @@ function strike(p, smash) {
   });
   phase = "play";
   $("#serve").hidden = true;
-  p.pose = 0.24;
+  p.angle = armAngle(p);
+  p.follow = smash;
+  p.pose = 0.27;
+  p.hit = smash ? "spike" : "pass";
+  p.reach = false;
+  p.buffer = 0;
+  freeze = smash ? 0.066 : 0.044;
+  impact = {
+    x: b.x,
+    y: b.y,
+    age: 0,
+    smash,
+    color: smash ? colors[i] : "#fff9ce",
+  };
+  trail = [];
+  b.sample = clock;
+
   p.swing = 0;
   if (fire) p.charge = 0;
   if (smash) slow = 0.22;
@@ -215,7 +447,8 @@ function strike(p, smash) {
   // Ren commits to a landing position after reacting to the shot.
   if (!i) {
     team[1].think = 0.22 + Math.random() * 0.2;
-    team[1].aim = target + (Math.random() - 0.5) * (serving ? 60 : 172);
+    team[1].aim = target + 62 + (Math.random() - 0.5) * (serving ? 36 : 132);
+    team[1].jumped = false;
     team[1].attack = Math.random() < 0.54 || team[1].charge === 1;
   }
 }
@@ -232,9 +465,14 @@ function point(i) {
 }
 function step(dt) {
   if (paused) return;
+  if (freeze > 0) {
+    freeze = Math.max(0, freeze - dt);
+    return;
+  }
   slow = Math.max(0, slow - dt);
-  if (slow) dt *= 0.27;
+  if (slow) dt *= 1 - 0.73 * smooth(slow / 0.115);
   clock += dt;
+  if (impact) impact.age += dt;
   for (const a of particles) {
     a.life -= dt;
     a.x += dt * a.vx;
@@ -246,6 +484,16 @@ function step(dt) {
     [you, ai] = team;
   for (const p of team) p.charge = Math.min(1, p.charge + dt / 7);
   if (phase === "point") {
+    for (const p of team) move(p, dt, false);
+    if (b.y < 588 || b.vy < 0) {
+      advance(dt);
+      if (b.y >= 588) {
+        b.y = 588;
+        b.vy = b.vy > 75 ? -b.vy * 0.35 : 0;
+        b.vx *= 0.6;
+      }
+    }
+
     if ((delay -= dt) <= 0) {
       if (team[server].score === 7) {
         phase = "end";
@@ -255,33 +503,43 @@ function step(dt) {
     return;
   }
   if (phase === "serve") {
-    b.y = 506 + Math.sin(clock * 3) * 6;
-    if (server && (delay -= dt) <= 0) strike(ai, false);
+    Object.assign(b, held(team[server]));
+    if (server && (delay -= dt) <= 0) serve();
+    return;
+  }
+  if (phase === "toss") {
+    const p = team[server];
+    delay -= dt;
+    advance(dt);
+    p.until = delay;
+    p.reach = delay < 0.17;
+    if (p.reach && b.vy > 0 && touches(p)) strike(p, false);
+    else if (delay < -0.12) setup(server);
     return;
   }
   ai.think -= dt;
   const incoming = b.last === 0;
-  let goal = incoming ? (ai.think > 0 ? ai.x : ai.aim) : 971;
   if (
     incoming &&
     ai.attack &&
+    !ai.jumped &&
     ai.think <= 0 &&
-    b.vy > 0 &&
-    b.y > 187 &&
-    b.y < 300 &&
-    Math.abs(ai.x - b.x) < 285 &&
+    intercept(ai, false) < 0.555 &&
+    b.y < 359 &&
     !ai.h
-  )
+  ) {
     ai.vy = 595;
-  for (const p of team) {
-    const v = p.i ? clamp((goal - p.x) * 8, -268, 268) : direction() * 446;
-    p.x = clamp(p.x + dt * v, p.i ? 700 : 62, p.i ? 1218 : 580);
-    p.run = Math.abs(v) > 35 ? v : 0;
-    p.h = Math.max(0, p.h + p.vy * dt);
-    p.vy = p.h ? p.vy - 1050 * dt : 0;
-    p.pose = Math.max(0, p.pose - dt);
-    p.swing = Math.max(0, p.swing - dt);
+    ai.swing = 0.85;
+    ai.jumped = true;
   }
+  if (incoming && ai.attack && !ai.jumped && !b.gust)
+    ai.aim = footTarget(ai, intercept(ai, false) - 0.43);
+  if (incoming && ai.h && ai.swing) {
+    const t = intercept(ai, true);
+    if (Number.isFinite(t) && !b.gust) ai.aim = footTarget(ai, t);
+  }
+  move(you, dt, !incoming);
+  move(ai, dt, incoming);
   if (b.magic && Math.random() < dt * 85) {
     particles.push({
       x: b.x,
@@ -294,36 +552,49 @@ function step(dt) {
     });
   }
   if (b.gust && b.x > 640) b.vx += b.gust * dt;
-  const prev = b.x;
-  b.vy += gravity * dt;
-  b.y += b.vy * dt;
-  b.x += b.vx * dt;
-  b.spin += b.vx * 0.008 * dt;
+  advance(dt);
   if (b.x < 23 || b.x > 1257) {
     b.x = clamp(b.x, 23, 1257);
     b.vx *= -0.66;
     b.gust = 0;
   }
-  if ((prev - 640) * (b.x - 640) <= 0 && b.y > 380 && prev !== 640) {
-    b.x = prev;
-    b.vx *= -0.25;
-    b.vy = Math.abs(b.vy) * 0.38;
-    b.gust = 0;
+  // The tape has a round edge. A grazing shot can roll over it.
+  const dx = b.x - 640,
+    dy = Math.min(0, b.y - 387);
+  const distance = Math.hypot(dx, dy);
+  if (distance < radius + 4 && distance > 0) {
+    const nx = dx / distance,
+      ny = dy / distance;
+    const normal = b.vx * nx + b.vy * ny;
+    b.x += nx * (radius + 4 - distance);
+    b.y += ny * (radius + 4 - distance);
+    if (normal < 0) {
+      b.vx -= 1.36 * normal * nx;
+      b.vy -= 1.36 * normal * ny;
+      b.gust = 0;
+      if (normal < -60) {
+        tone(155, 0.13, 0.09, "triangle", 70);
+        trail = [];
+      }
+    }
   }
   const p = incoming ? ai : you;
+  const attack = p.h > 40 && p.swing > 0;
   if (
+    (attack || p.reach) &&
     b.vy > 0 &&
-    Math.abs(b.x - p.x) < (p.i ? 94 : 112) &&
-    (incoming ? b.x > 652 : b.x < 628)
+    (incoming ? b.x > 652 : b.x < 628) &&
+    touches(p)
   ) {
-    const height = floor - p.h - b.y;
-    if (p.h > 48 && (p.i ? ai.attack : p.swing) && height > 75 && height < 204)
-      strike(p, true);
-    else if ((p.i || keys.has("a")) && height < 123 && height > 15)
-      strike(p, false);
+    strike(p, attack);
+    return;
   }
   if (b.y >= 588) {
     b.y = 588;
+    b.vy = -Math.abs(b.vy) * 0.38;
+    b.vx *= 0.22;
+    trail = [];
+    b.magic = false;
     point(b.x < 640 ? 1 : 0);
   }
 }
@@ -388,50 +659,111 @@ function court() {
 }
 function athlete(p) {
   const i = p.i,
-    s = i ? -1 : 1,
-    run = p.run && !p.h && !p.pose,
-    cycle = Math.sin(clock * 20);
-  const frame = p.h
-    ? 3
-    : p.pose || (!i && keys.has("a") && phase === "play")
-      ? 2
-      : run && cycle > -0.3
-        ? 1
-        : 0;
+    s = facing(p);
+  const running = Math.abs(p.run) > 54,
+    air = p.h > 0;
+  const frame = air ? 3 : p.hit === "pass" || p.reach ? 2 : running ? 1 : 0;
   const [x, width, anchor] = [
-    [18, 309, 158],
-    [338, 383, 193],
-    [722, 417, 204],
-    [1181, 349, 173],
+    [18, 309, 176],
+    [338, 383, 531],
+    [722, 417, 926],
+    [1181, 349, 1354],
   ][frame];
   oval(p.x - 15, floor, 72 - p.h * 0.1, 9, "#6b392e55");
   oval(p.x, floor, 48, 5, "#54243455");
   c.save();
-  c.translate(p.x, floor - p.h - (run ? Math.abs(cycle) * 8 : 0));
-  c.scale(s * 0.408, 0.408);
-  const dy = i ? 512 : 0;
-  // Thin overlapping bands let the hair, headband and jersey flutter independently.
-  for (let y = 0; y < 504; y += 6) {
-    const wind =
-      Math.sin(clock * 6 + y * 0.045 + i) *
-      Math.max(0, 1 - Math.abs(y - 139) / 105) *
-      5;
-    const cloth =
-      Math.sin(clock * 7 + y * 0.047) *
-      Math.max(0, 1 - Math.abs(y - 251) / 55) *
-      2;
-    c.drawImage(
-      sheet,
-      x,
-      dy + y,
-      width,
-      6,
-      -anchor + wind + cloth,
-      y - 496 + Math.sin(clock * 3 + i) * (1 - y / 504) * 9,
-      width,
-      6.9,
+  c.translate(p.x, floor - p.h);
+  c.scale(s * scale, scale);
+  const cycle = Math.sin(p.stride);
+  if (frame === 0)
+    c.scale(
+      1,
+      1 - breath(p) / 127 - 0.12 * Math.sin((Math.PI * p.land) / 0.16),
     );
+  if (frame === 1) {
+    const angle = -0.23 * (cycle + 1);
+    const foot = 305 - 137 * Math.sin(angle) + 175 * Math.cos(angle);
+    c.translate(0, 491 - foot - 8 * (1 - cycle * cycle));
   }
+  if (frame === 3 && p.h < 40) c.translate(0, 89 * (1 - smooth(p.h / 40)));
+  if (frame === 0 && p.approach)
+    c.scale(1, 1 - 0.13 * smooth(1 - p.approach.left / 0.16));
+  c.translate(-anchor, -496);
+  const dy = i ? 512 : 0;
+  // Clip the moving limb at its joint. Draw the sleeve over the pivot.
+  function paint() {
+    c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
+  }
+  function articulated(...parts) {
+    const rest = new Path2D();
+    rest.rect(x, 0, width, 504);
+    const masks = parts.map(([path]) => new Path2D(path));
+    for (const mask of masks) rest.addPath(mask);
+    c.save();
+    c.clip(rest, "evenodd");
+    paint();
+    c.restore();
+    parts.forEach(([, px, py, a], j) => {
+      c.save();
+      c.translate(px, py);
+      c.rotate(a);
+      c.translate(-px, -py);
+      c.clip(masks[j]);
+      paint();
+      c.restore();
+    });
+  }
+  if (frame === 3) {
+    articulated(
+      [
+        "M1352 103 L1340 0 H1530 V141 L1396 135 Q1360 153 1352 103Z",
+        1374,
+        120,
+        armAngle(p),
+      ],
+      [
+        "M1182 240 H1272 L1351 352 Q1352 392 1329 401 L1182 398Z",
+        1327,
+        366,
+        0.16 * Math.sin(p.h * 0.024),
+      ],
+    );
+  } else if (frame === 2) {
+    articulated([
+      "M993 272 L1019 246 L1060 230 L1139 289 V390 H1081 L1013 300Z",
+      1024,
+      280,
+      armAngle(p),
+    ]);
+  } else if (frame === 1) {
+    articulated(
+      [
+        "M480 255 L547 295 L471 386 L441 500 H339 V365 L439 353Z",
+        506,
+        305,
+        -0.23 * (cycle + 1),
+      ],
+      [
+        "M566 375 L611 319 Q636 303 662 343 L625 391 L598 461 H494 V412Z",
+        634,
+        338,
+        -0.39 * (cycle + 1),
+      ],
+      [
+        "M380 118 H561 L542 185 L525 200 L454 249 H380Z",
+        541,
+        162,
+        -0.23 * (cycle + 1),
+      ],
+    );
+  } else if (!i) {
+    articulated([
+      "M100 72 H196 L220 132 L183 156 H100Z",
+      190,
+      130,
+      0.09 * Math.sin(clock * 6),
+    ]);
+  } else paint();
   c.restore();
   if (phase === "serve") {
     const y = 411 + 3 * Math.sin(clock * 3 + i);
@@ -450,20 +782,51 @@ function athlete(p) {
 }
 function volleyball() {
   const b = ball;
-  oval(b.x, 610, 23, 4, "#60342b55");
-  if (!paused && phase === "play") {
-    trail.unshift([b.x, b.y]);
-    trail.length = Math.min(trail.length, 16);
-    trail.forEach(([x, y], j) => {
-      c.globalAlpha = (1 - j / 16) * 0.47;
-      oval(x, y, 21 - j, 21 - j, b.magic ? colors[b.last] : "#fffbdc");
-    });
+  const low = clamp(b.y / floor, 0, 1);
+  oval(
+    b.x,
+    610,
+    13 + 10 * low,
+    3 + low,
+    "rgba(74,38,25," + (0.12 + 0.32 * low) + ")",
+  );
+  if (phase === "play") {
+    let lastX = b.x,
+      lastY = b.y;
+    c.lineCap = "round";
+    for (const [x, y, at] of trail) {
+      const f = 1 - (clock - at) / (b.magic ? 0.16 : 0.11);
+      if (f <= 0) break;
+      c.globalAlpha = f * (b.magic ? 0.66 : 0.38);
+      line(lastX, lastY, x, y, b.magic ? colors[b.last] : "#fff9df", f * 31);
+      lastX = x;
+      lastY = y;
+    }
     c.globalAlpha = 1;
+    c.lineCap = "butt";
+  }
+  if (impact && impact.age < 0.2) {
+    const t = impact.age / 0.2;
+    c.save();
+    c.globalAlpha = (1 - t) ** 2;
+    c.lineWidth = 4 * (1 - t);
+    c.strokeStyle = impact.color;
+    c.beginPath();
+    c.arc(
+      impact.x,
+      impact.y,
+      21 + t * (impact.smash ? 82 : 48),
+      0,
+      2 * Math.PI,
+    );
+    c.stroke();
+    c.restore();
   }
   if (b.magic && phase === "play") {
     c.save();
     c.translate(b.x, b.y);
     c.rotate(Math.atan2(b.vy, b.vx));
+    if (impact) c.scale(smooth(impact.age / 0.16), 1);
     c.shadowColor = colors[b.last];
     c.shadowBlur = 10;
     for (let j = 0; j < 3; j++) {
@@ -483,6 +846,14 @@ function volleyball() {
   }
   c.save();
   c.translate(b.x, b.y);
+  if (impact && impact.age < 0.085) {
+    const squash =
+      (impact.smash ? 0.21 : 0.14) * (1 - smooth(impact.age / 0.085));
+    const angle = Math.atan2(b.vy, b.vx);
+    c.rotate(angle);
+    c.scale(1 - squash, 1 + squash * 0.76);
+    c.rotate(-angle);
+  }
   c.rotate(b.spin - 0.38);
   c.shadowColor = b.magic ? colors[b.last] : "#0d1d45";
   c.shadowBlur = b.magic ? 34 : 7;
@@ -531,10 +902,24 @@ function render() {
     );
   }
   court();
+  if (phase === "play" && ball.last === 1 && ball.vy > -480 && !team[0].h) {
+    const t = intercept(team[0], false),
+      x = team[0].approach?.x ?? footTarget(team[0], t);
+    if (t > 0 && x > 18 && x < 588) {
+      c.save();
+      c.globalAlpha = smooth(t / 0.12) * 0.88;
+      const color = Math.abs(x - team[0].x) < 105 ? "#65fff1" : "#fff7dd";
+      for (const d of [-1, 1]) {
+        line(x + d * 21, 622, x + d * 9, 622, "#14314e", 6);
+        line(x + d * 21, 621, x + d * 9, 621, color, 3);
+      }
+      c.restore();
+    }
+  }
   team.forEach(athlete);
-  volleyball();
   for (const a of particles)
-    line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 9);
+    line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 6);
+  volleyball();
   for (const [u, v, r] of petals) {
     let x = ((u + clock * (27 + r * 11)) % 1340) - 30,
       y = (v + clock * (13 + r * 4) + 19 * Math.sin(u + clock * 2)) % 720;
@@ -622,14 +1007,21 @@ $("#sound").onclick = async () => {
     on ? "M16 9q3 3 0 6M19 6q6 6 0 12" : "m16 10 5 5m0-5-5 5",
   );
 };
-let last = 0;
-function loop(now) {
-  let d = Math.min(0.06, (now - last) / 1000);
-  last = now;
-  while (d > 0) {
-    step(Math.min(d, 1 / 120));
-    d -= 1 / 120;
+let last = 0,
+  accumulator = 0;
+const tick = 1 / 240;
+function simulate(dt) {
+  accumulator += dt;
+  while (accumulator >= tick) {
+    step(tick);
+    accumulator -= tick;
   }
+}
+function loop(now) {
+  const d = Math.min(0.08, (now - last) / 1000);
+  last = now;
+  if (paused) return requestAnimationFrame(loop);
+  simulate(d);
   render();
   music();
   requestAnimationFrame(loop);

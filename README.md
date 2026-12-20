@@ -15,7 +15,17 @@ Ouvrir `index.html` dans un navigateur moderne ou démarrer un serveur dans ce d
 | E | Après la frappe de Sora, dévier la trajectoire avec le vent |
 | Échap | Pause, aide et reprise |
 
-Les boutons en bas du terrain permettent aussi de jouer au toucher. Pour réussir un smash, lancer le saut quand le ballon commence à redescendre et se placer sur sa trajectoire. Les jauges se remplissent en sept secondes de jeu. Quand sa jauge est pleine, Ren peut accélérer son smash avec le feu.
+Les boutons en bas du terrain permettent aussi de jouer au toucher. Les jauges se remplissent en sept secondes de jeu. Quand sa jauge est pleine, Ren peut accélérer son smash avec le feu.
+
+## Lire la trajectoire
+
+- **Manchette** — Le repère au sol indique où placer les pieds de Sora. Il passe au turquoise quand tu es proche. Maintiens A ou appuie juste avant la réception. Le jeu garde ton appui en mémoire pendant 320 ms.
+- **Smash** — Avance vers la balle et appuie sur Z quand elle commence à redescendre. Sora ajuste ses derniers pas et son impulsion dans la limite de sa vitesse. Pour choisir toi-même le moment du saut, utilise Espace puis Z en l’air.
+- **Contact** — Le ballon doit toucher les avant-bras ou la paume. Un ballon passé derrière le joueur est perdu. Le bord supérieur du filet peut dévier une frappe basse.
+
+## Tests
+
+Avec Node.js 20 ou plus récent, lancer `node --test tests/contact.test.cjs`. Les tests exécutent la physique du jeu sans dépendance externe. Le pas fixe de 1/240 s est indépendant de la fréquence d’affichage.
 
 ## Création
 
