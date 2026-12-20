@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, user-scalable=no"
+  />
+  <title>Astra • Volley des éléments</title>
+  <link rel="stylesheet" href="style.css" />
+  <main>
+    <canvas
+      width="1920"
+      height="1080"
+      aria-label="Terrain de volley, Sora à gauche contre Ren à droite"
+    ></canvas>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 52 50">
+          <path
+            fill="#ffda54"
+            d="M31 0L32 16 51 18 31 25 21 47 20 29 1 32 21 21Z"
+          />
+          <path
+            fill="white"
+            d="M14 4l1 7 6 1-7 3-4 7v-7l-7-1 8-3zM41 28l1 5 6 1-6 2-3 6v-6l-5-1 6-2z"
+          /></svg
+        >ASTRA
+      </div>
+      <section>
+        <div class="team">
+          <svg viewBox="0 0 32 32">
+            <path
+              d="M4 13h14a5 5 0 1 0-5-5M2 18h23a4 4 0 1 0-4-4M7 23h10a3 3 0 1 1-3 3"
+            />
+          </svg>
+          <div>SORA<meter min="0" max="1" value="1"></meter></div>
+        </div>
+        <b>0</b><i>◆</i><b>0</b>
+        <div class="team red">
+          <div>REN<meter min="0" max="1" value="1"></meter></div>
+          <svg viewBox="0 0 32 32">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M15 1C19 12 4 13 6 22Q7 29 15 31C8 23 19 21 17 15Q26 24 19 31C31 28 30 15 24 10Q25 16 21 17Q23 6 15 1"
+            />
+          </svg>
+        </div>
+        <small>7 POINTS</small>
+      </section>
+      <nav>
+        <button id="sound" aria-label="Activer le son" title="Son">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9h4l5-4v14l-5-4H3Z" />
+            <path id="waves" d="m16 10 5 5m0-5-5 5" />
+          </svg>
+        </button>
+        <button id="pause" aria-label="Pause" title="Pause (Échap)">
+          <svg viewBox="0 0 24 24">
+            <path stroke-width="4" d="M8 6v12M16 6v12" />
+          </svg>
+        </button>
+        <button id="full" aria-label="Plein écran" title="Plein écran">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
+          </svg>
+        </button>
+      </nav>
+    </header>
+    <button id="serve"><kbd>A</kbd> SERVIR</button>
+    <footer>
+      <div>
+        <button data-key="arrowleft" aria-label="Gauche">←</button
+        ><button data-key="arrowright" aria-label="Droite">→</button>
+        <span>Déplacement</span>
+      </div>
+      <div data-key=" "><button>Espace</button> Saut</div>
+      <div data-key="a"><button>A</button> Réception</div>
+      <div data-key="z"><button>Z</button> Smash</div>
+      <div data-key="e"><button>E</button> Pouvoir</div>
+    </footer>
+    <aside hidden>
+      <article>
+        <h1>Pause</h1>
+        <p></p>
+        <button id="resume">Reprendre</button
+        ><button id="reset">Recommencer</button>
+      </article>
+    </aside>
+  </main>
+  <script src="game.js"></script>
+</html>
