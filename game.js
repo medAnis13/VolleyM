@@ -3,7 +3,9 @@ const $ = (s) => document.querySelector(s),
   c = canvas.getContext("2d");
 const bg = new Image(),
   sheet = new Image(),
-  diveSheet = new Image();
+  diveSheet = new Image(),
+  reactions = new Image();
+reactions.src = "reactions.png";
 diveSheet.src = "dive.png";
 bg.src = "coast.png";
 sheet.src = "players.png";
@@ -33,6 +35,7 @@ const player = (i) => ({
   crouch: 0,
   hit: null,
   land: 0,
+  reaction: 0,
   swing: 0,
   score: 0,
 });
@@ -722,7 +725,11 @@ function step(dt) {
     [you, ai] = team;
   for (const p of team) p.charge = Math.min(1, p.charge + dt / 7);
   if (phase === "point") {
-    for (const p of team) move(p, dt, false);
+    for (const p of team) {
+      move(p, dt, false);
+      if (!p.h && !p.dive && !p.land && !p.pose && Math.abs(p.run) < 10)
+        p.reaction += dt;
+    }
     if (b.y < ground || b.vy < 0) {
       advance(dt);
       if (b.y >= ground) {
@@ -882,7 +889,103 @@ function court() {
       line(x - w / 2, h, x + w / 2, h, "#ffcb48", 6);
   }
 }
+function drawJointed(paint, x, width, height, ...parts) {
+  const rest = new Path2D();
+  rest.rect(x, 0, width, height);
+  const masks = parts.map(([path]) => new Path2D(path));
+  for (const mask of masks) rest.addPath(mask);
+  c.save();
+  c.clip(rest, "evenodd");
+  paint();
+  c.restore();
+  parts.forEach(([, px, py, a], j) => {
+    c.save();
+    c.translate(px, py);
+    c.rotate(a);
+    c.translate(-px, -py);
+    c.clip(masks[j]);
+    paint();
+    c.restore();
+  });
+}
+// The reaction starts on landing, including after a diving save.
+function drawReaction(p) {
+  const win = p.i === server;
+  const t = clamp(p.reaction / (p.reaction + delay), 0, 1);
+  const peak = win ? t > 0.16 && t < 0.84 : t > 0.24 && t < 0.8;
+  const col = (win ? 0 : 2) + Number(peak);
+  const anchor = [184, 558, 931, 1321][col];
+  const row = p.i ? 511 : 0;
+  const base = p.i ? 498 : 500;
+  const rise = smooth((t - 0.05) / 0.21);
+  const settle = smooth((t - 0.72) / 0.22);
+  const gesture = rise - settle;
+  const hop = clamp((t - 0.16) / 0.34, 0, 1);
+  const lift = win && !reduced ? 4 * hop * (1 - hop) * 16 : 0;
+  oval(p.x - 10, floor, 60 - lift * 0.55, 8, "#6b392e55");
+  oval(p.x, floor, 40 - lift * 0.4, 5, "#54243455");
+  c.save();
+  c.translate(p.x, floor - lift);
+  c.scale(facing(p) * 0.396, 0.396);
+  if (!reduced) {
+    if (win) {
+      const bend =
+        Math.sin(Math.PI * clamp(t / 0.16, 0, 1)) +
+        0.58 * Math.sin(Math.PI * clamp((t - 0.5) / 0.14, 0, 1));
+      c.scale(1, 1 - 0.085 * bend);
+    } else {
+      // Lower the shoulders and breathe out while the feet stay planted.
+      const slump = smooth(t / 0.46) - smooth((t - 0.63) / 0.37);
+      c.scale(1, 1 - 0.095 * slump);
+    }
+  }
+  c.translate(-anchor, -base);
+  const draw = () =>
+    c.drawImage(reactions, 384 * col, row, 384, 507, 384 * col, 0, 384, 507);
+  if (peak && !reduced) {
+    if (win) {
+      const angle =
+        1.2 * (1 - gesture) -
+        0.09 * Math.sin(Math.PI * clamp((t - 0.26) / 0.17, 0, 1));
+      drawJointed(draw, 384, 384, 507, [
+        "M599 10 L622 0 H699 V132 L622 126 Q583 133 599 99Z",
+        605,
+        118,
+        angle,
+      ]);
+    } else {
+      const bow = 0.18 * Math.sin((Math.PI * (t - 0.24)) / 0.56);
+      drawJointed(draw, 1152, 384, 507, [
+        "M1270 100 H1500 V244 L1405 224 L1378 166 L1260 184Z",
+        1387,
+        186,
+        bow,
+      ]);
+    }
+  } else draw();
+  c.restore();
+  if (win && !reduced) {
+    const pulse = clamp((t - 0.22) / 0.42, 0, 1);
+    c.save();
+    c.globalAlpha = Math.sin(Math.PI * pulse);
+    for (let j = 0; j < 5; j++) {
+      const a = -2.7 + j * 0.57;
+      const x = p.x + facing(p) * (39 + Math.cos(a) * (21 + 29 * pulse)),
+        y = floor - 198 - lift + Math.sin(a) * (20 + 20 * pulse);
+      line(
+        x,
+        y,
+        x + facing(p) * Math.cos(a) * 10,
+        y + Math.sin(a) * 10,
+        j % 2 ? "#fff" : "#ffda54",
+        3,
+      );
+    }
+    c.restore();
+  }
+}
 function athlete(p) {
+  if (phase === "point" && p.reaction > 0) return drawReaction(p);
   if (p.dive && drawDive(p)) return;
   const i = p.i,
     s = p.dive?.dir ?? facing(p);
@@ -922,25 +1025,7 @@ function athlete(p) {
   function paint() {
     c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
   }
-  function articulated(...parts) {
-    const rest = new Path2D();
-    rest.rect(x, 0, width, 504);
-    const masks = parts.map(([path]) => new Path2D(path));
-    for (const mask of masks) rest.addPath(mask);
-    c.save();
-    c.clip(rest, "evenodd");
-    paint();
-    c.restore();
-    parts.forEach(([, px, py, a], j) => {
-      c.save();
-      c.translate(px, py);
-      c.rotate(a);
-      c.translate(-px, -py);
-      c.clip(masks[j]);
-      paint();
-      c.restore();
-    });
-  }
+  const articulated = (...parts) => drawJointed(paint, x, width, 504, ...parts);
   if (frame === 3) {
     articulated(
       [
@@ -1411,6 +1496,9 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 restart();
-Promise.all([sheet.decode(), bg.decode(), diveSheet.decode()]).then(() =>
-  requestAnimationFrame(loop),
-);
+Promise.all([
+  sheet.decode(),
+  bg.decode(),
+  diveSheet.decode(),
+  reactions.decode(),
+]).then(() => requestAnimationFrame(loop));

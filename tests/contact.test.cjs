@@ -270,3 +270,36 @@ test("Double A sauve une balle éloignée des deux côtés et Sora se relève", 
  }
  `);
 });
+
+test("Les réactions attendent l’atterrissage et gardent le rythme du service", () => {
+  match(`
+ for(const winner of [0,1]){
+   restart()
+   const p=team[winner]
+   p.h=60;p.vy=-80
+   point(winner)
+   simulate(.15)
+   assert.equal(p.reaction,0)
+   assert.ok(team[1-winner].reaction>0)
+   simulate(.6)
+   assert.ok(p.reaction>0)
+   assert.equal(server,winner)
+   simulate(.69)
+   assert.equal(phase,"point")
+   simulate(.03)
+   assert.equal(phase,"serve")
+   assert.ok(team.every(q=>q.reaction===0))
+ }
+ `);
+});
+test("Le dernier point montre les deux réactions avant la fin", () => {
+  match(`
+ team[1].score=6
+ point(1);simulate(.8)
+ assert.equal(phase,"point")
+ assert.ok(team.every(p=>p.reaction>0))
+ simulate(.7)
+ assert.equal(phase,"end")
+ assert.equal(team[1].score,7)
+ `);
+});
