@@ -17,6 +17,16 @@ const floor = 610,
   gravity = 930,
   colors = ["#45ffeb", "#ff7135"];
 const player = (i) => ({
+  id: matchConfig.picks[i],
+  flow: 0,
+  flowTime: 0,
+  shield: 0,
+  blink: 0,
+  frost: 1,
+  guardAt: -Infinity,
+  set: false,
+  home: 971,
+  read: 0,
   i,
   x: i ? 971 : 309,
   h: 0,
@@ -130,7 +140,7 @@ function sky() {
   c.globalCompositeOperation = "lighter";
   light(80, 352, 440, "#00bfdb68");
   light(1200, 365, 450, "#ff431e75");
-  if (!reduced && weather > 0.7) {
+  if (!reduced && weather > 0.7 && [0, 2].includes(matchConfig.venue)) {
     // Branching discharges keep their shape throughout a single pulse.
     const n = Math.floor(clock / 1.94),
       t = clock % 1.94,
@@ -162,8 +172,8 @@ function sky() {
 function aura(p) {
   const a = smooth((weather - 0.32) / 0.68);
   if (!a) return;
-  const fire = p.i,
-    color = fire ? "#ff471a" : "#12fddf",
+  const fire = p.id === 1,
+    color = colors[p.i],
     time = reduced ? 0 : clock;
   c.save();
   c.translate(p.x, floor - p.h);
@@ -265,6 +275,8 @@ function announce(text, color = "#ffdc61") {
   tone(1318, 0.28, 0.05, "sine", null, 0.07);
 }
 function release(k) {
+  if (k === "z" && phase === "serve" && !server && !paused && keys.has(k))
+    serve();
   const p = team[0];
   if (
     k === "z" &&
@@ -281,23 +293,24 @@ function prepareBlock(p) {
   if (p.h || p.dive || p.approach || p.swing || p.x < 475) return false;
   if (ball.last === 1 && !ball.spiked) return false;
   p.guard = true;
+  p.guardAt = clock;
   p.crouch = 0;
   p.approach = null;
   return true;
 }
 function blockStep(p) {
   if (!p.guard || p.h) return;
-  const plan = team[1].approach;
-  if (ball.last === 0) {
+  const plan = opponent(p).approach;
+  if (ball.last === p.i) {
     if (plan && plan.time < 0.27) p.vy = 585;
     return;
   }
-  if (!ball.spiked || ball.vx >= 0) {
+  if (!ball.spiked || ball.vx * facing(p) >= 0) {
     p.guard = false;
     p.crouch = 0.095;
     return;
   }
-  const t = (610 - ball.x) / ball.vx;
+  const t = ((p.i ? 670 : 610) - ball.x) / ball.vx;
   if (t <= 0) {
     p.guard = false;
     return;
@@ -313,6 +326,7 @@ function drawNetPlay(p) {
   oval(p.x - 10, floor, 48, 6, "#53332766");
   c.save();
   c.translate(p.x, floor - p.h);
+  c.scale(facing(p), 1);
   if (block) {
     c.scale(0.187, 0.187);
     c.drawImage(netSheet, 0, 0, 582, 1230, -304, -1208, 582, 1230);
@@ -347,7 +361,12 @@ function setup(i) {
   freeze = 0;
   impact = null;
   team.forEach((p, j) =>
-    Object.assign(p, player(j), { charge: p.charge, score: p.score }),
+    Object.assign(p, player(j), {
+      charge: p.charge,
+      score: p.score,
+      flow: p.flow,
+      flowTime: p.flowTime,
+    }),
   );
   ball = {
     ...held(team[i]),
@@ -361,7 +380,9 @@ function setup(i) {
   $("#serve").hidden = !!i;
 }
 function restart() {
+  colors.splice(0, 2, ...matchConfig.picks.map((id) => roster[id].color));
   stats = {
+    habits: { depth: 960, short: 0, spike: 0 },
     time: 0,
     longest: 0,
     wind: 0,
@@ -395,8 +416,14 @@ function panel(show) {
       : "Défaite"
     : "Pause";
   $("p").innerHTML = end
-    ? "Sora   " + team[0].score + " — " + team[1].score + "   Ren"
-    : "A pour réceptionner · A × 2 pour plonger<br>Z pour smasher · Z × 2 pour le vent à jauge pleine<br>Maintiens Z pour charger · Z puis A pour feinter<br>Espace pour sauter ou contrer près du filet<br>Vise avec ← et →<br><strong>Au cercle doré</strong>, appuie sur A ou relâche Z.<br>Une réception parfaite renforce le prochain smash.";
+    ? hero(team[0]).name +
+      "   " +
+      team[0].score +
+      " — " +
+      team[1].score +
+      "   " +
+      hero(team[1]).name
+    : "A pour réceptionner · A × 2 pour plonger<br>Z pour smasher · Z × 2 pour le pouvoir à jauge pleine<br>Maintiens Z pour charger · Z puis A pour feinter<br>Espace pour sauter ou contrer près du filet<br>A maintenu puis Z avant réception · Passe et smash<br>Service · A simple, maintenir Z puis relâcher, Espace sauté<br>Vise avec ← et →<br><strong>Au cercle doré</strong>, appuie sur A ou relâche Z.<br>Une réception parfaite renforce le prochain smash.";
   $("#resume").hidden = end;
   $("#reset").textContent = end ? "Revanche" : "Recommencer";
   if (typeof card === "function") card(end);
@@ -416,6 +443,7 @@ window.onblur = () => {
 const direction = () =>
   Number(keys.has("arrowright")) - Number(keys.has("arrowleft"));
 function press(k, now = window.performance?.now() ?? clock * 1000) {
+  if (window.picking) return;
   if (k === "escape") {
     if (phase !== "end") panel(!paused);
     return;
@@ -423,8 +451,14 @@ function press(k, now = window.performance?.now() ?? clock * 1000) {
   if (paused || keys.has(k)) return;
   keys.add(k);
   const p = team[0];
-  if (phase === "serve" && !server && k === "a") {
-    if (!audio) $("#sound").click();
+  if (phase === "serve" && !server && ["a", "z", " "].includes(k)) {
+    if (!audio && window.AudioContext) $("#sound").click();
+    if (k === "z") return;
+    if (k === " ") {
+      serviceJump(p);
+      return;
+    }
+
     serve();
     return;
   }
@@ -437,7 +471,7 @@ function press(k, now = window.performance?.now() ?? clock * 1000) {
       return;
     }
     if (twice && k === "z") {
-      if (ball.last === 0) activateWind(p);
+      if (ball.last === 0) useElement(p);
       else if (p.charge >= 1 && !p.dive) p.wind = true;
       return;
     }
@@ -452,6 +486,10 @@ function press(k, now = window.performance?.now() ?? clock * 1000) {
     }
   }
   if (k === "z" && ball.last === 1) {
+    if (keys.has("a") && !p.h && !p.approach && !ball.self) {
+      p.set = true;
+      return;
+    }
     p.timedZ = clock;
     p.guard = false;
     p.tip = false;
@@ -465,34 +503,8 @@ function press(k, now = window.performance?.now() ?? clock * 1000) {
   }
   if (k === "a") p.buffer = 0.32;
 }
-function activateWind(p) {
-  if (
-    p.charge >= 1 &&
-    ball.last === 0 &&
-    !ball.magic &&
-    ball.y < ground &&
-    ball.vx > 0
-  ) {
-    p.charge = 0;
-    ball.magic = true;
-    stats.wind++;
-    ensemble?.effect("wind");
-    cinematic("wind");
-    const remaining =
-      (Math.sqrt(ball.vy ** 2 + 2 * gravity * (ground - ball.y)) - ball.vy) /
-      gravity;
-    const landing = ball.x + ball.vx * remaining;
-    const goal = landing < 960 ? 1190 : 750;
-    const duration = Math.max(
-      0.2,
-      remaining - Math.max(0, (640 - ball.x) / ball.vx),
-    );
-    ball.gust = clamp((2 * (goal - landing)) / duration ** 2, -1250, 1250);
-    burst(ball.x, ball.y, colors[0]);
-    tone(720, 0.28, 0.1, "sine", 1250);
-  }
-}
 window.onkeydown = (e) => {
+  if (window.picking) return;
   let k = e.key.toLowerCase();
   if (
     ["a", "z", " ", "arrowright", "arrowleft", "escape"].includes(k) &&
@@ -555,7 +567,7 @@ const breath = (p) =>
 const idleStretch = (p) => 1 - breath(p) / 127;
 function held(p) {
   // Palm centres in the standing sprites, relative to their shared foot anchor.
-  const [x, y] = p.i ? [282, 306] : [279, 305];
+  const [x, y] = p.id === 1 ? [282, 306] : [279, 305];
   return {
     x: p.x + facing(p) * (x - 176) * scale,
     y: floor + (y - 496) * scale * idleStretch(p) - (radius - 3),
@@ -593,13 +605,13 @@ function armAngle(p) {
 function joints(p) {
   if (p.h && (p.guard || p.hit === "block"))
     return [
-      [p.x + 24, floor - p.h - 211],
-      [p.x + 43, floor - p.h - 210],
+      [p.x + 24 * facing(p), floor - p.h - 211],
+      [p.x + 43 * facing(p), floor - p.h - 210],
     ];
   if (p.h && (p.tip || p.hit === "tip"))
     return [
-      [p.x + 50, floor - p.h - 184],
-      [p.x + 62, floor - p.h - 191],
+      [p.x + 50 * facing(p), floor - p.h - 184],
+      [p.x + 62 * facing(p), floor - p.h - 191],
     ];
   if (p.dive) {
     const d = p.dive,
@@ -615,10 +627,10 @@ function joints(p) {
   const a = armAngle(p),
     cos = Math.cos(a),
     sin = Math.sin(a);
-  if (air && !p.i) {
+  if (air && p.id === 0) {
     const { hx, hy } = rightArm(a);
     const palm = (u, v) => [
-      p.x + scale * (hx - origin + u * cos - v * sin),
+      p.x + facing(p) * scale * (hx - origin + u * cos - v * sin),
       floor - p.h + scale * (hy - 496 + u * sin + v * cos),
     ];
     return [palm(8, -9), palm(34, -19)];
@@ -646,7 +658,7 @@ function touches(p) {
   );
   return (
     Math.hypot(ball.x - x - t * dx, ball.y - y - t * dy) <=
-    radius + (p.h ? 5 : 7)
+    radius + (p.h ? 5 : 7) + p.shield * 5 + (p.flowTime ? 3 : 0)
   );
 }
 // Descending intercept with a moving hand, including the player's jump parabola.
@@ -663,7 +675,7 @@ function footTarget(p, t) {
   return future - facing(p) * (p.h ? 70 : 73);
 }
 
-// Search the descending arc for a palm contact inside Sora's court. Pick the
+// Search the descending arc for a palm contact inside the receiving court. Pick the
 // jump speed from the desired height and flight time, leaving room for a run-up.
 function prepareAttack(p, smash) {
   if (smash) p.swing = 2;
@@ -680,7 +692,8 @@ function prepareAttack(p, smash) {
     const x = contact - facing(p) * 70;
     const position = p.i ? 1280 - x : x;
     if (position < 35 || position > 548 || height > 228) continue;
-    if (!spikePath(contact, y, p.i && p.charge >= 1, p.i ? 75 : 1205)) continue;
+    if (!spikePath(contact, y, p.id === 1 && p.charge >= 1, p.i ? 75 : 1205))
+      continue;
     const distance = Math.abs(x - p.x);
     if (distance > (p.i ? 420 : 960) * Math.max(0, time - 0.04) + 9) continue;
     let air = Math.min(time, 0.94 * Math.sqrt((2 * height) / jumpG));
@@ -707,28 +720,38 @@ function prepareAttack(p, smash) {
 // Plan a low save on the descending arc. Keep some of the distance for the
 // final slide, even if the command comes in very early.
 function startDive(p) {
-  if (p.h || p.dive || ball.last !== 1 || ball.vx >= 0) return;
+  if (p.h || p.dive || ball.last === p.i || ball.vx * facing(p) >= 0) return;
   const gap = floor - 52 - ball.y;
   if (gap <= 0) return;
   const time =
     (Math.sqrt(ball.vy ** 2 + 2 * gravity * gap) - ball.vy) / gravity;
   const contact = ball.x + ball.vx * time;
-  if (contact < 15 || contact > 620) return;
-  const dir = contact >= p.x ? 1 : -1;
-  const target = clamp(contact - dir * 100, 35, 584);
+  if (contact < (p.i ? 660 : 15) || contact > (p.i ? 1265 : 620)) return;
+  const depth = p.i ? 1280 - contact : contact;
+  const line = depth < 100;
+  const dir = line
+    ? -facing(p)
+    : depth > 545
+      ? facing(p)
+      : contact >= p.x
+        ? 1
+        : -1;
+  const target = clamp(contact - dir * 100, p.i ? 696 : 35, p.i ? 1245 : 584);
   p.approach = null;
   p.rescue = false;
   p.crouch = 0;
   p.swing = 0;
   p.wind = false;
   p.guard = p.tip = false;
+  p.set = false;
   p.dive = {
     dir,
     target,
     time,
     slide: Math.min(0.36, time),
     recovery: 0,
-    hero: Math.abs(target - p.x) > 175 || time < 0.29,
+    line,
+    hero: line || Math.abs(target - p.x) > 175 || time < 0.29,
   };
   ensemble?.effect("slide");
   tone(360, 0.18, 0.045, "triangle", 90);
@@ -742,7 +765,7 @@ function moveDive(p, dt, receiving) {
   if (d.recovery) {
     d.recovery = Math.max(0, d.recovery - dt);
     p.v *= Math.exp(-12 * dt);
-    p.x = clamp(p.x + p.v * dt, 35, 584);
+    p.x = clamp(p.x + p.v * dt, p.i ? 696 : 35, p.i ? 1245 : 584);
     p.reach = false;
     if (!d.recovery) {
       p.dive = null;
@@ -760,7 +783,7 @@ function moveDive(p, dt, receiving) {
       Math.max(0.05, d.time - d.slide)
     : remaining / Math.max(0.016, d.time * 0.84);
   p.v = approach(p.v, clamp(speed, -1450, 1450), 23000 * dt);
-  p.x = clamp(p.x + p.v * dt, 35, 584);
+  p.x = clamp(p.x + p.v * dt, p.i ? 696 : 35, p.i ? 1245 : 584);
   p.run = p.v;
   p.stride += (Math.abs(p.v) * dt) / 31;
   p.reach = d.time <= 0.15;
@@ -865,7 +888,8 @@ function move(p, dt, receiving) {
     p.pose = 0;
   }
   const ready =
-    receiving && (ai || (p.rescue && p.swing) || keys.has("a") || p.buffer > 0);
+    receiving &&
+    (ai || p.set || (p.rescue && p.swing) || keys.has("a") || p.buffer > 0);
   const active = receiving && (p.h ? p.swing > 0 : ready || p.approach);
   const t = (p.until =
     p.approach?.time ?? (receiving ? intercept(p, p.h > 0) : 1));
@@ -873,9 +897,9 @@ function move(p, dt, receiving) {
   const error = target - p.x;
   let v = ai
     ? clamp(
-        ((receiving ? (p.think > 0 ? p.x : p.aim) : 971) - p.x) * 8,
-        -314,
-        314,
+        ((receiving ? (p.think > 0 ? p.home : p.aim) : p.home) - p.x) * 8,
+        -[244, 314, 415, 510][matchConfig.level],
+        [244, 314, 415, 510][matchConfig.level],
       )
     : direction() * 446;
   // A short, visible adjustment step absorbs small timing and positioning errors.
@@ -886,12 +910,18 @@ function move(p, dt, receiving) {
     active &&
     t > 0 &&
     t < 0.34 &&
-    Math.abs(error) < (ai ? 80 : p.swing ? 218 : 139) &&
+    Math.abs(error) <
+      (ai ? 52 + matchConfig.level * 30 : p.swing ? 218 : 139) +
+        (hero(p).defense - 78) * 1.6 +
+        p.shield * 75 &&
     (!ai || p.think <= 0)
   ) {
     v = clamp(error / Math.max(0.035, t * 0.52), -560, 560);
   }
-  if (p.guard) v = clamp((580 - p.x) * 20, -650, 650);
+  if (p.guard) v = clamp(((p.i ? 700 : 580) - p.x) * 20, -650, 650);
+  else if (!guided)
+    v *= (hero(p).speed / 100) * (p.flowTime ? 1.23 : 1) * p.frost;
+  else if (p.frost < 1) v = clamp(v, -960 * p.frost, 960 * p.frost);
   if (p.pose > 0.15 || phase === "point") v = 0;
   p.v = approach(
     p.v,
@@ -938,7 +968,7 @@ function spikePath(x, y, fire, aim, bonus = 0) {
   const drop = ground - y;
   const clearance = 356 - y;
   if (clearance <= 0) return null;
-  const fraction = fire ? 0.42 : 0.27 + bonus;
+  const fraction = fire ? 0.42 + bonus * 0.65 : 0.27 + bonus;
   const time = Math.sqrt((2 * drop * (1 - fraction)) / gravity);
   // Solve drop*(fraction*f + (1-fraction)*f²) = clearance at the net.
   // A deep contact may require a deeper landing than the requested aim.
@@ -957,7 +987,14 @@ function strike(p, smash, block = false) {
   const repel = ball.spiked && !smash && !p.dive && stage() === 3;
   const b = ball,
     i = p.i,
-    fire = i && smash && p.charge >= 1;
+    powered = smash && !p.tip && (p.wind || i) && p.charge >= 1,
+    fire = powered && p.id === 1;
+  if (p.set && !smash && !block && !serving && !p.dive && !b.self) {
+    setToSelf(p);
+    return;
+  }
+  const perfectBlock = block && (clock - p.guardAt < 0.56 || p.shield > 0);
+
   let target = i
     ? 145 + Math.random() * 372
     : direction()
@@ -965,8 +1002,15 @@ function strike(p, smash, block = false) {
       : team[1].x > 965
         ? 805
         : 1080;
+  if (
+    i &&
+    matchConfig.level > 1 &&
+    !p.tip &&
+    Math.random() < matchConfig.level * 0.22
+  )
+    target = team[0].x > 310 ? 144 : 514;
   const tip = smash && p.tip;
-  const perfect = !i && smash && !tip && clock - p.timedZ <= perfectWindow;
+  const perfect = smash && !tip && Math.abs(clock - p.timedZ) <= perfectWindow;
   const clean =
     !i &&
     !serving &&
@@ -979,12 +1023,16 @@ function strike(p, smash, block = false) {
     smash && !tip
       ? Math.min(
           0.29,
-          0.135 * p.power + (perfect ? 0.13 : 0) + (p.boost ? 0.105 : 0),
+          (hero(p).power - 80) * 0.0015 +
+            0.135 * p.power +
+            (perfect ? 0.13 : 0) +
+            (p.boost ? 0.105 : 0),
         )
       : 0;
   let t;
   if (tip || block) {
     target = block ? 825 : 735;
+    if (i) target = 1280 - target;
     const f = (640 - b.x) / (target - b.x);
     const minTime = Math.sqrt(
       Math.max(
@@ -992,7 +1040,7 @@ function strike(p, smash, block = false) {
         (2 * (b.y + (ground - b.y) * f - 349)) / (gravity * f * (1 - f)),
       ),
     );
-    t = Math.max(block ? 0.69 : 0.96, minTime);
+    t = Math.max(block ? (perfectBlock ? 0.49 : 0.69) : 0.96, minTime);
   } else if (smash) {
     // Decrease the speed bonus first if a short shot would clip the tape.
     let path;
@@ -1003,7 +1051,7 @@ function strike(p, smash, block = false) {
     t = path.time;
   } else {
     // Keep the apex below the scoreboard, independent of the contact height.
-    const apex = serving ? 164 : 143;
+    const apex = serving ? 164 + p.power * 110 : 143;
     const rise = Math.sqrt((2 * (b.y - apex)) / gravity);
     const fall = Math.sqrt((2 * (ground - apex)) / gravity);
     t = rise + fall;
@@ -1014,18 +1062,21 @@ function strike(p, smash, block = false) {
       // A low dig at the net needs a shorter landing target to clear the tape.
       const toTape = rise - Math.sqrt((2 * (350 - apex)) / gravity);
       if (toTape > 0)
-        target = Math.min(
-          target,
-          Math.max(706, b.x + ((640 - b.x) * t) / toTape),
-        );
+        target = i
+          ? Math.max(target, Math.min(574, b.x + ((640 - b.x) * t) / toTape))
+          : Math.min(target, Math.max(706, b.x + ((640 - b.x) * t) / toTape));
     }
   }
   Object.assign(b, {
     vx: (target - b.x) / t,
     vy: (ground - b.y) / t - (gravity * t) / 2,
+    self: false,
+    jumpServe: false,
+    flame: 0,
+    ultimate: false,
     last: i,
     spiked: smash && !tip,
-    magic: fire,
+    magic: false,
     gust: 0,
   });
   phase = "play";
@@ -1038,13 +1089,18 @@ function strike(p, smash, block = false) {
   p.hit = block ? "block" : tip ? "tip" : smash ? "spike" : "pass";
   if (!serving) rally++;
   stats.longest = Math.max(stats.longest, rally);
-  if (perfect) stats.perfect++;
-  if (heroic) stats.hero++;
+  if (perfect && !i) stats.perfect++;
+  p.shield = 0;
+  p.frost = 1;
+  p.set = false;
+  gainFlow(p, heroic ? 25 : block ? 20 : perfect ? 15 : clean ? 10 : 0);
+  if (heroic && !i) stats.hero++;
   ensemble?.effect(fire ? "fire" : smash ? "palm" : "pass");
   if (!i) {
-    if (block) announce("CONTRE !", "#94fff3");
+    if (block) announce(guardMessage(perfectBlock), "#94fff3");
     else if (tip) announce("FEINTE", "#94fff3");
-    else if (heroic) announce("SAUVETAGE HÉROÏQUE !");
+    else if (heroic)
+      announce(p.dive.line ? "SUR LA LIGNE !" : "SAUVETAGE HÉROÏQUE !");
     else if (clean) {
       announce("RÉCEPTION PARFAITE !");
       p.boost = true;
@@ -1079,14 +1135,20 @@ function strike(p, smash, block = false) {
   if (p.dive) {
     p.dive.recovery = 0.44;
     p.v = p.dive.dir * 305;
-    burst(b.x, b.y, colors[0]);
+    burst(b.x, b.y, colors[i]);
     tone(610, 0.18, 0.1, "sine", 910);
   }
   if (repel) {
     burst(b.x, b.y, colors[i]);
     tone(116, 0.22, 0.14, "triangle", 46);
   }
-  if (fire) p.charge = 0;
+  if (i) {
+    p.guard = false;
+    p.tip = false;
+    p.timedZ = -Infinity;
+    p.power = 0;
+    if (perfect) announce(hero(p).name + " · SMASH PARFAIT !", colors[i]);
+  }
   if (stage() === 3 && smash && !tip && (perfect || fire || p.wind)) {
     freeze = 0.088;
     slow = 0.35;
@@ -1102,19 +1164,12 @@ function strike(p, smash, block = false) {
   }
   burst(b.x, b.y, smash ? colors[i] : "#fff3ae");
   tone(smash ? 220 : 350, 0.16, 0.22, "triangle", 55);
-  if (p.wind) {
-    activateWind(p);
+  if (p.wind || powered) {
+    useElement(p);
     p.wind = false;
   }
   if (i) lastTap = null;
-  // Ren commits to a landing position after reacting to the shot.
-  if (!i) {
-    team[1].think = (tip ? 0.35 : 0.22) + Math.random() * 0.2;
-    team[1].aim = target + 62 + (Math.random() - 0.5) * (serving ? 36 : 132);
-    team[1].jumped = false;
-    team[1].attack =
-      !block && !smash && (Math.random() < 0.54 || team[1].charge === 1);
-  }
+  if (!i) planAI(target, tip, smash, block, serving);
 }
 function point(i) {
   stats.streak = stats.last === i ? stats.streak + 1 : 1;
@@ -1139,14 +1194,17 @@ function point(i) {
     burst(ball.x, ball.y, "#ffed97");
     tone(153, 0.55, 0.26, "triangle", 31);
   }
-  notice = (i ? "REN" : "SORA") + "  +1";
+  notice = hero(team[i]).name.toUpperCase() + "  +1";
   burst(ball.x, ball.y, colors[i]);
   tone(i ? 196 : 523, 0.5, 0.13);
   tone(i ? 147 : 784, 0.45, 0.11, "sine", null, 0.12);
 }
 function step(dt) {
   if (paused) return;
-  if (phase === "play" || phase === "toss") stats.time += dt;
+  if (phase === "play" || phase === "toss") {
+    stats.time += dt;
+    for (const p of team) p.flowTime = Math.max(0, p.flowTime - dt);
+  }
   daylight = approach(
     daylight,
     (team[0].score + team[1].score) / 12,
@@ -1217,6 +1275,8 @@ function step(dt) {
     return;
   }
   if (phase === "serve") {
+    if (!server && keys.has("z"))
+      you.power = Math.min(1, you.power + dt / 0.82);
     Object.assign(b, held(team[server]));
     if (server && (delay -= dt) <= 0) serve();
     return;
@@ -1225,6 +1285,12 @@ function step(dt) {
     const p = team[server];
     delay -= dt;
     advance(dt);
+    if (b.jumpServe) {
+      move(p, dt, true);
+      if (p.h > 40 && b.vy > 0 && touches(p)) strike(p, true);
+      if (delay < -0.16 && phase === "toss") setup(server);
+      return;
+    }
     p.until = delay;
     p.reach = delay < 0.17;
     if (p.reach && b.vy > 0 && touches(p)) strike(p, false);
@@ -1233,12 +1299,12 @@ function step(dt) {
   }
   ai.think -= dt;
   const incoming = b.last === 0;
-  if (incoming && ai.attack && !ai.jumped && ai.think <= 0 && !ai.h) {
-    ai.jumped = true;
-    prepareAttack(ai, true);
-  }
+  if (!b.self) stepElement(incoming ? ai : you);
+  if (incoming) decideAI(ai);
+  else anticipateBlock(ai);
   if (
     !incoming &&
+    !you.set &&
     !you.guard &&
     !you.dive &&
     keys.has("z") &&
@@ -1249,6 +1315,7 @@ function step(dt) {
   if (!incoming && you.swing && keys.has("z") && !you.tip)
     you.power = clamp(you.power + dt / 0.6, 0, 1);
   blockStep(you);
+  blockStep(ai);
   move(you, dt, !incoming);
   move(ai, dt, incoming);
   if (b.magic && Math.random() < dt * 85) {
@@ -1262,7 +1329,14 @@ function step(dt) {
         Math.random() < 0.5 ? colors[b.last] : b.last ? "#ffde47" : "#ffffff",
     });
   }
-  if (b.gust && b.x > 640) b.vx += b.gust * dt;
+  if ((b.x - 640) * facing(team[b.last]) > 0) {
+    if (b.gust) b.vx += b.gust * dt;
+    if (b.flame) {
+      b.vx *= b.flame;
+      b.vy *= b.flame;
+      b.flame = 0;
+    }
+  }
   advance(dt);
   if (b.x < radius || b.x > 1280 - radius) {
     b.x = clamp(b.x, radius, 1280 - radius);
@@ -1293,15 +1367,14 @@ function step(dt) {
   }
   const p = incoming ? ai : you;
   if (
-    !incoming &&
-    you.guard &&
-    you.h > 36 &&
+    p.guard &&
+    p.h > 36 &&
     b.spiked &&
-    b.x < 629 &&
+    (incoming ? b.x > 651 : b.x < 629) &&
     b.y < 355 &&
-    touches(you)
+    touches(p)
   ) {
-    strike(you, false, true);
+    strike(p, false, true);
     return;
   }
   const attack = p.h > 40 && p.swing > 0;
@@ -1416,7 +1489,7 @@ function drawReaction(p) {
   const peak = win ? t > 0.16 && t < 0.84 : t > 0.24 && t < 0.8;
   const col = (win ? 0 : 2) + Number(peak);
   const anchor = [184, 558, 931, 1321][col];
-  const row = p.i ? 511 : 0;
+  const row = p.id ? 511 : 0;
   const base = p.i ? 498 : 500;
   const rise = smooth((t - 0.05) / 0.21);
   const settle = smooth((t - 0.72) / 0.22);
@@ -1561,6 +1634,7 @@ function soraSpike(p, paint) {
   c.restore();
 }
 function athlete(p) {
+  if (specialPose(p)) return;
   if (phase === "point" && p.reaction > 0) {
     if (team[server].score < 7 || delay > 0.55) return drawReaction(p);
     c.save();
@@ -1568,7 +1642,7 @@ function athlete(p) {
     c.scale(facing(p) * scale, scale);
     const bow = Math.sin((Math.PI * delay) / 0.55);
     c.transform(1, 0, -0.24 * bow, 1 - 0.23 * bow, 0, 0);
-    c.drawImage(sheet, 18, p.i * 512, 309, 504, -158, -496, 309, 504);
+    c.drawImage(sheet, 18, p.id * 512, 309, 504, -158, -496, 309, 504);
     c.restore();
     return;
   }
@@ -1627,7 +1701,7 @@ function athlete(p) {
     c.scale(1, 1 - 0.095 * smooth(1 - remaining / 0.095));
   }
   c.translate(-anchor, -496);
-  const dy = i ? 512 : 0;
+  const dy = p.id ? 512 : 0;
   // Clip the moving limb at its joint. Draw the sleeve over the pivot.
   function paint() {
     c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
@@ -1642,7 +1716,7 @@ function athlete(p) {
       c.translate(-1374, -120);
     }
   }
-  if (frame === 3 && !i) soraSpike(p, paint);
+  if (frame === 3 && !p.id) soraSpike(p, paint);
   else if (frame === 3) {
     articulated(
       [
@@ -1712,7 +1786,7 @@ function athlete(p) {
     c.translate(-238, -176);
     c.save();
     c.clip(neck);
-    if (!i)
+    if (!p.id)
       articulated([
         "M110 76 H195 L214 129 L183 154 H110Z",
         190,
@@ -1729,6 +1803,9 @@ function athlete(p) {
     c.restore();
   }
   c.restore();
+}
+function serveLabel(p) {
+  const i = p.i;
   if (phase === "serve") {
     const y = 411 + 3 * Math.sin(clock * 3 + i);
     c.fillStyle = "#0c203cf5";
@@ -1908,7 +1985,7 @@ function shockwaves() {
   }
 }
 function wake(b) {
-  const fire = b.last === 1;
+  const fire = team[b.last].id === 1;
   const power = b.magic;
   const spike = impact?.smash && impact.age < 0.42;
   const charged = phase === "play" && weather > 0;
@@ -1918,7 +1995,7 @@ function wake(b) {
   c.rotate(Math.atan2(b.vy, b.vx));
   const len =
     Math.min(1, (impact?.age ?? 1) / 0.135) * (power ? 184 : 97 + 60 * weather);
-  const color = power || charged ? (fire ? "#ff521b" : "#19f4dc") : "#ffdc54";
+  const color = power || charged ? colors[b.last] : "#ffdc54";
   c.globalAlpha = power
     ? 0.94
     : Math.max(
@@ -2151,19 +2228,21 @@ function render() {
   c.clearRect(0, 0, 1280, 720);
   camera();
   horizon();
-  for (let j = 0; j < 35; j++) {
-    const x = 537 + ((j * 73) % 220),
-      y = 403 + ((j * 17) % 62);
-    line(
-      x,
-      y,
-      x + 6,
-      y,
-      "rgba(255,255,255," + Math.max(0, Math.sin(clock * 4 + j)) + ")",
-      1.7,
-    );
-  }
+  if (!matchConfig.venue || matchConfig.venue === 4)
+    for (let j = 0; j < 35; j++) {
+      const x = 537 + ((j * 73) % 220),
+        y = 403 + ((j * 17) % 62);
+      line(
+        x,
+        y,
+        x + 6,
+        y,
+        "rgba(255,255,255," + Math.max(0, Math.sin(clock * 4 + j)) + ")",
+        1.7,
+      );
+    }
   sky();
+  weatherFX();
   court();
   if (
     phase === "play" &&
@@ -2187,6 +2266,7 @@ function render() {
   }
   shockwaves();
   team.forEach(aura);
+  team.forEach(elementFX);
   summon();
   for (const p of team) {
     shadow(p);
@@ -2197,6 +2277,7 @@ function render() {
       c.shadowOffsetX = daylight * 3;
     }
     athlete(p);
+    serveLabel(p);
     c.restore();
     dust(p);
   }
@@ -2204,32 +2285,35 @@ function render() {
   for (const a of particles)
     line(a.x, a.y, a.x - a.vx * 0.04, a.y - a.vy * 0.04, a.color, a.life * 6);
 
-  for (const [u, v, r] of petals) {
-    let x =
-        ((u + (reduced ? 0 : gustTime * 320) + clock * (27 + r * 11)) % 1340) -
-        30,
-      y = (v + clock * (13 + r * 4) + 19 * Math.sin(u + clock * 2)) % 720;
-    if (!reduced && phase === "play") {
-      const dx = x - ball.x,
-        dy = y - ball.y,
-        d = Math.hypot(dx, dy);
-      const force = smooth(1 - d / (ball.magic ? 210 : 108));
-      x += force * ball.vx * 0.052;
-      y += force * dy * 0.8;
+  if (!matchConfig.venue || matchConfig.venue === 3)
+    for (const [u, v, r] of petals) {
+      let x =
+          ((u + (reduced ? 0 : gustTime * 320) + clock * (27 + r * 11)) %
+            1340) -
+          30,
+        y = (v + clock * (13 + r * 4) + 19 * Math.sin(u + clock * 2)) % 720;
+      if (!reduced && phase === "play") {
+        const dx = x - ball.x,
+          dy = y - ball.y,
+          d = Math.hypot(dx, dy);
+        const force = smooth(1 - d / (ball.magic ? 210 : 108));
+        x += force * ball.vx * 0.052;
+        y += force * dy * 0.8;
+      }
+      oval(
+        x,
+        y,
+        r * 1.35,
+        r * (0.27 + 0.34 * Math.abs(Math.sin(v + clock * 3))),
+        r > 3 ? "#ffc6d9ee" : "#fff6eff0",
+        Math.sin(clock + v),
+      );
     }
-    oval(
-      x,
-      y,
-      r * 1.35,
-      r * (0.27 + 0.34 * Math.abs(Math.sin(v + clock * 3))),
-      r > 3 ? "#ffc6d9ee" : "#fff6eff0",
-      Math.sin(clock + v),
-    );
-  }
   if (phase === "play") rallyEffects();
   volleyball();
-  grass();
+  if (matchConfig.venue === 0 || matchConfig.venue === 3) grass();
   expressions();
+  flowHud();
   cutIn();
   if (phase === "play") rallyHud();
   if (phase === "point" || (phase === "serve" && server)) {
@@ -2238,7 +2322,9 @@ function render() {
     c.shadowColor = "#12294a";
     c.shadowOffsetY = 3;
     label(
-      phase === "point" ? notice : "SERVICE DE REN",
+      phase === "point"
+        ? notice
+        : "SERVICE DE " + hero(team[1]).name.toUpperCase(),
       640,
       263,
       phase === "point" ? 52 : 29,
@@ -2410,13 +2496,3 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 restart();
-Promise.all([
-  sheet.decode(),
-  bg.decode(),
-  diveSheet.decode(),
-  reactions.decode(),
-  netSheet.decode(),
-]).then(() => {
-  if (typeof prepareArt === "function") prepareArt();
-  requestAnimationFrame(loop);
-});

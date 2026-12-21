@@ -585,3 +585,246 @@ article:has(#gallery:not([hidden])) p {
     animation: none !important;
   }
 }
+.team {
+  color: var(--tone);
+}
+.team svg {
+  display: none;
+}
+.team meter::-webkit-meter-optimum-value {
+  background: var(--tone);
+}
+.team meter::-moz-meter-bar {
+  background: var(--tone);
+}
+.flow {
+  display: block;
+  color: white;
+  text-align: center;
+  margin-top: 0.3cqw;
+  font: 700 0.77cqw/1.35 Arial;
+  background: linear-gradient(90deg, #38808e var(--fill), #293e59 var(--fill));
+  border-radius: 1em;
+}
+.flow.active {
+  color: #10203a;
+  background: #ffe084;
+}
+#choose,
+#change {
+  background: #0b1c3cef;
+  color: #fff;
+  font: 1.32cqw Kanit;
+  border: 1px solid #ffffff79;
+  border-radius: 4cqw;
+  padding: 0.5cqw 1.4cqw;
+}
+#choose {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translateX(-50%);
+}
+#intro:not([hidden]) ~ #choose {
+  animation: appear 2.4s both;
+}
+#choose[hidden] {
+  display: none;
+}
+#change {
+  margin: 0.75cqw auto 0;
+}
+#gallery div:before {
+  width: 12cqw;
+  height: 12cqw;
+}
+#gallery div:nth-child(n + 5):before {
+  background-image: url(sea.png);
+  background-size: 200% 100%;
+}
+#gallery div:nth-child(6):before {
+  background-position: right;
+}
+#locker {
+  --unit: min(1vw, 1.78dvh, 14px);
+  width: calc(87 * var(--unit));
+  max-width: 98vw;
+  max-height: 98dvh;
+  overflow: auto;
+  touch-action: pan-y;
+  padding: 1.6em 2em;
+  background: linear-gradient(130deg, #142c50, #061124);
+  border: 1px solid #8aacca88;
+  border-radius: 1.55em;
+  color: white;
+  font: var(--unit) Arial;
+  box-shadow: 0 12px 50px #0006;
+}
+#locker::backdrop {
+  background: #040d21ad;
+  backdrop-filter: blur(7px);
+}
+#locker * {
+  touch-action: pan-y;
+}
+.topline,
+.bottomline,
+.duo,
+#level {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8em;
+}
+#locker h2,
+#locker h3 {
+  margin: 0;
+  font: 2.4em/1 Kanit;
+  text-transform: uppercase;
+}
+#locker h3 {
+  font-size: 1.25em;
+  letter-spacing: 0.07em;
+  color: #bed3ec;
+  margin: 0 0 0.45em;
+}
+#locker button {
+  border: 2px solid transparent;
+  color: white;
+  background: #1a3352;
+  border-radius: 0.72em;
+  overflow: hidden;
+}
+#locker button:focus-visible {
+  outline: 2px solid white;
+}
+#locker #cancel {
+  font: 2.4em/1 Arial;
+  width: 1.3em;
+  background: none;
+}
+.duo {
+  margin: 0.85em 0;
+}
+.duo > strong {
+  font: 2em Kanit;
+  color: #ffdd65;
+}
+.duo .duelist {
+  width: 46%;
+  justify-content: start;
+  gap: 1.35em;
+  text-align: left;
+  font-weight: bold;
+  letter-spacing: 0.11em;
+}
+#locker .duelist:last-child {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  text-align: right;
+}
+.duelist .portrait {
+  width: 9em;
+  height: 7em;
+}
+.duelist em {
+  display: block;
+  font: 2.4em/1 Kanit;
+  color: var(--t);
+  text-transform: uppercase;
+}
+.duelist small {
+  font-size: 1.15em;
+  letter-spacing: 0;
+}
+#locker .current {
+  border-color: var(--t);
+  background: linear-gradient(95deg, #223d5d, #193250);
+}
+#pool,
+#venue {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.7em;
+}
+#pool button,
+#venue button {
+  position: relative;
+  font: 1.27em/1.45 Kanit;
+  flex-direction: column;
+}
+#pool span {
+  width: 100%;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  margin: -17% 0 -22%;
+  clip-path: inset(17% 0 22%);
+}
+#pool button[data-slot]:not([data-slot=""])::after {
+  content: attr(data-slot);
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: #0b1936;
+  padding: 0 0.4em;
+  border-radius: 0 0 0.5em 0;
+}
+#locker button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background-color: #294569;
+}
+#profile {
+  font: bold 1.24em/1.55 Arial;
+  margin: 0.7em auto;
+  text-align: center;
+}
+#profile strong {
+  color: var(--accent);
+  margin-right: 0.5em;
+}
+#venue button {
+  background-size: cover;
+  background-position: center;
+  height: 6.4em;
+  justify-content: end;
+  font-size: 1.12em;
+  padding-bottom: 0.38em;
+  text-shadow: 0 1px 3px #000;
+}
+.bottomline {
+  margin-top: 1.3em;
+  align-items: end;
+}
+#level button {
+  font: 1.24em Kanit;
+  padding: 0.53em 1.6em;
+}
+#locker #play {
+  font: 1.9em Kanit;
+  background: #ffda54;
+  color: #0a1a34;
+  padding: 0.32em 2.6em;
+  border-radius: 2em;
+}
+@media (orientation: portrait) {
+  #locker {
+    --unit: 1.47vw;
+    width: 96vw;
+  }
+  #pool,
+  #venue {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  #pool span {
+    margin: -16% 0 -22%;
+  }
+  #level button {
+    padding: 0.52em 0.65em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #choose {
+    animation: none !important;
+  }
+}

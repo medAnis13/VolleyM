@@ -1,5 +1,5 @@
 // The painted coast is a depth-mapped Pixi mesh. Gameplay remains in court units.
-function coastRenderer(view, painting, low) {
+function coastRenderer(view, initial, low) {
   const P = window.PIXI;
   if (!P || location.protocol === "file:" || !P.utils.isWebGLSupported())
     return null;
@@ -54,7 +54,7 @@ function coastRenderer(view, painting, low) {
  gl_FragColor=vec4(col,1.);
  }`,
     {
-      coast: P.Texture.from(painting),
+      coast: P.Texture.from(initial),
       cam: new Float32Array([0, 0, 1]),
       time: 0,
       evening: 0,
@@ -88,11 +88,16 @@ function coastRenderer(view, painting, low) {
     if (lost) return false;
     const u = shader.uniforms;
     u.cam.set([m.e / 1280, m.f / 720, m.a]);
+    u.coast = P.Texture.from(painting());
     u.time = t;
     u.evening = sun;
     u.wind = w;
     u.fade = fade;
-    u.power.set([b.x / 1280, b.y / 720, Number(!!b.magic && b.last === 1)]);
+    u.power.set([
+      b.x / 1280,
+      b.y / 720,
+      Number(!!b.magic && team[b.last].id === 1),
+    ]);
     motes.children.forEach((v, i) => {
       v.x =
         ((i * 0.618 + t * 0.033 + w * 0.08 * Math.sin(i + t)) % 1) *

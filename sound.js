@@ -34,9 +34,10 @@ function soundtrack(ctx) {
     }
     src.start(t, (t * 0.73) % 3);
     if (seconds) src.stop(t + seconds);
+    return filter;
   }
-  breeze(330, 0.8, 0.059, 0, 0.13);
-  breeze(1700, 1, 0.022, 0, 0.21);
+  const air = breeze(330, 0.8, 0.059, 0, 0.13);
+  const leaves = breeze(1700, 1, 0.022, 0, 0.21);
   breeze(6100, 24, 0.009, 0, 15);
   const effects = {
     shoe: [1600, 2, 0.19, 0.12],
@@ -52,18 +53,30 @@ function soundtrack(ctx) {
   let victory,
     ending,
     bird = 2,
+    nextFlow = 0,
+    beat = 0,
     last = "",
     ready = false,
     pending = location.protocol !== "file:";
   if (location.protocol !== "file:")
     Promise.all(
-      ["shore", "strings", "drums", "rush", "choir", "victory"].map(
-        async (n) => {
-          const res = await fetch("music/" + n + ".mp3");
-          if (!res.ok) throw Error(n);
-          return ctx.decodeAudioData(await res.arrayBuffer());
-        },
-      ),
+      [
+        "shore",
+        "strings",
+        "drums",
+        "rush",
+        "choir",
+        "crimson",
+        "peak",
+        "valley",
+        "moon",
+        "frozen",
+        "victory",
+      ].map(async (n) => {
+        const res = await fetch("music/" + n + ".mp3");
+        if (!res.ok) throw Error(n);
+        return ctx.decodeAudioData(await res.arrayBuffer());
+      }),
     )
       .then((buffers) => {
         victory = buffers.pop();
@@ -93,15 +106,43 @@ function soundtrack(ctx) {
       if (ctx.state === "running") breeze(...effects[name]);
     },
     update(state, paused, level, heat, quiet) {
-      const key = [state, paused, level, heat, quiet, ready].join();
+      const place = matchConfig.venue;
+      const key = [place, state, paused, level, heat, quiet, ready].join();
       const t = ctx.currentTime;
       if (t > bird && !paused && level < 2) {
         bird = t + 7 + Math.sin(t) * 3;
         tone(2300, 0.16, 0.012, "sine", 3560);
         tone(3000, 0.22, 0.011, "sine", 2090, 0.17);
       }
+      if (!paused && state === "play" && t >= nextFlow) {
+        const lead = team.find((p) => p.flowTime > 0);
+        if (lead) {
+          const notes = [293.66, 349.23, 392, 440, 523.25, 587.33];
+          const note = notes[(lead.id + [0, 2, 4, 1][beat++ % 4]) % 6];
+          tone(
+            note,
+            0.28,
+            0.034,
+            lead.id % 2 ? "triangle" : "sine",
+            null,
+            0,
+            band,
+          );
+          nextFlow = t + 0.25 / (1 + heat * 0.32);
+        }
+      }
       if (last !== key) {
         last = key;
+        air.frequency.setTargetAtTime(
+          [330, 126, 207, 512, 292, 1100][place],
+          t,
+          0.22,
+        );
+        leaves.frequency.setTargetAtTime(
+          [1700, 800, 2300, 4200, 1340, 3300][place],
+          t,
+          0.22,
+        );
         master.gain.setTargetAtTime(paused && state !== "end" ? 0 : 1, t, 0.05);
         band.gain.setTargetAtTime(
           state === "end" ? 0 : quiet ? 0.06 : 1,
@@ -110,6 +151,11 @@ function soundtrack(ctx) {
         );
         tracks.forEach(({ src, gain }, i) => {
           src.playbackRate.setTargetAtTime(1 + heat * 0.32, t, 0.24);
+          if (i === 0 || i > 4) {
+            const lead = i ? i - 4 : 0;
+            gain.gain.setTargetAtTime(place === lead ? 0.26 : 0, t, 0.25);
+            return;
+          }
           gain.gain.setTargetAtTime(
             [0.26, 0.15, 0.28, 0.13, 0.14][i] *
               Number(level >= [0, 1, 1, 2, 3][i]),

@@ -12,6 +12,7 @@
     <canvas id="coast" hidden aria-hidden="true"></canvas>
     <canvas
       id="game"
+      tabindex="-1"
       width="1920"
       height="1080"
       aria-label="Terrain de volley, Sora à gauche contre Ren à droite"
@@ -37,11 +38,11 @@
               d="M4 13h14a5 5 0 1 0-5-5M2 18h23a4 4 0 1 0-4-4M7 23h10a3 3 0 1 1-3 3"
             />
           </svg>
-          <div>SORA<meter min="0" max="1" value="1"></meter></div>
+          <div>SORA<meter min="0" max="1" value="1"></meter><span class="flow">FLOW 0%</span></div>
         </div>
         <b>0</b><i>◆</i><b>0</b>
         <div class="team red">
-          <div>REN<meter min="0" max="1" value="1"></meter></div>
+          <div>REN<meter min="0" max="1" value="1"></meter><span class="flow">FLOW 0%</span></div>
           <svg viewBox="0 0 32 32">
             <path
               fill="currentColor"
@@ -77,6 +78,7 @@
       <div><span class="portrait"></span><em>REN</em>Le cœur du brasier</div>
     </div>
     <button id="serve"><kbd>A</kbd> SERVIR</button>
+    <button id="choose" aria-label="Configurer le duel"></button>
     <footer>
       <div>
         <button data-key="arrowleft" aria-label="Gauche">←</button
@@ -106,16 +108,28 @@
           <div>Vent</div>
           <div>Feu</div>
           <div>Terre</div>
-          <div>Foudre</div>
+          <div>Foudre</div><div>Eau</div><div>Glace</div>
         </div>
         <button id="resume">Reprendre</button
-        ><button id="reset">Recommencer</button>
+        ><button id="change">Configurer le duel</button><button id="reset">Recommencer</button>
       </article>
     </aside>
   </main>
+  <dialog id="locker" aria-label="Configuration du duel">
+  <div class="topline"><h2>Choisis ton duel</h2><button id="cancel" aria-label="Fermer">×</button></div>
+  <div class="duo">
+  <button class="duelist"><span class="portrait"></span><div>TON JOUEUR<em></em><small></small></div></button>
+  <strong>VS</strong>
+  <button class="duelist"><span class="portrait"></span><div>ADVERSAIRE IA<em></em><small></small></div></button>
+  </div>
+  <div id="pool"></div><div id="profile"></div>
+  <h3>Terrain</h3><div id="venue"></div>
+  <div class="bottomline"><div><h3>Difficulté</h3><div id="level"></div></div><button id="play">Jouer →</button></div>
+  </dialog>
   <script src="vendor/pixi.min.js"></script>
   <script src="scenery.js"></script>
   <script src="sound.js"></script>
   <script src="art.js"></script>
-  <script src="game.js"></script>
+  <script src="duel.js"></script>
+  <script src="game.js"></script><script src="lobby.js"></script>
 </html>

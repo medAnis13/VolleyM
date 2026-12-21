@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const source = fs.readFileSync(path.join(__dirname, "..", "game.js"), "utf8");
+const source = ["duel.js", "game.js"]
+  .map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8"))
+  .join("\n");
 
 // Exercise the actual game loop with a silent DOM and a repeatable opponent.
 function match(scenario) {
@@ -358,6 +360,7 @@ test("Espace au filet intercepte le smash à la main", () => {
  press(" ")
  for(let j=0;j<200&&ball.last;j++)step(tick)
  assert.equal(team[0].hit,"block")
+ assert.equal(team[0].flow,20)
  assert.ok(touches(team[0]))
  assert.ok(ball.vx>0)
  `);
@@ -439,4 +442,81 @@ test("Le ballon reste sur la paume pendant la respiration et part sans décalage
       assert.ok(touches(p));
     }
   }`);
+});
+test("Service sauté et service chargé avec les six joueurs", () => {
+  match(`
+ for(let id=0;id<6;id++){
+ matchConfig.picks=[id,(id+1)%6]
+ for(const key of [" ","z","a"]){
+ restart();press(key)
+ if(key==="z"){simulate(.95);assert.equal(team[0].power,1)}
+ release(key)
+ for(let n=0;n<340&&phase==="toss";n++)step(tick)
+ assert.equal(phase,"play",id+" "+key)
+ assert.equal(ball.spiked,key===" ")
+ assert.ok(touches(team[0]))
+ if(key!==" ")assert.ok(Math.abs(ball.y-ball.vy**2/(2*gravity)-(key==="z"?274:164))<1)
+ }
+ }`);
+});
+test("A puis Z prépare une passe et un smash après relâchement des touches", () => {
+  match(`
+ phase="play";Object.assign(ball,{x:650,y:264,vx:-410,vy:94,last:1})
+ press("a");press("z");release("a");release("z")
+ for(let j=0;j<240&&!ball.self;j++)step(tick)
+ assert.ok(ball.self&&team[0].approach)
+ assert.ok(ball.vy<0)
+ for(let j=0;j<450&&ball.self;j++)step(tick)
+ assert.equal(team[0].hit,"spike")
+ assert.ok(ball.vy>0&&ball.vx>0&&!ball.self)
+ `);
+});
+test("Le FLOW se conserve entre les points et se fige en pause", () => {
+  match(`
+ const p=team[0];p.charge=0
+ for(const value of [10,15,20,25,15,15])gainFlow(p,value)
+ assert.equal(p.flowTime,7);assert.equal(p.charge,1)
+ setup(1);panel(true);simulate(.7);panel(false)
+ assert.equal(p.flowTime,7)
+ serve();simulate(.5);assert.ok(Math.abs(p.flowTime-6.5)<.01)
+ restart();assert.equal(team[0].flowTime,0)
+ `);
+});
+test("Les six pouvoirs suivent le joueur sur chaque côté du filet", () => {
+  match(`
+ for(let id=0;id<6;id++)for(let i=0;i<2;i++){
+ matchConfig.picks[i]=id;restart();phase="play"
+ const p=team[i];p.flowTime=4
+ Object.assign(ball,{x:i?850:430,y:205,vx:facing(p)*720,vy:40,last:i})
+ useElement(p)
+ assert.equal(p.charge,0)
+ assert.ok(ball.magic&&ball.ultimate)
+ assert.ok([ball.gust,ball.flame>1,p.shield===2,p.blink===2,p.boost&&ball.gust,opponent(p).frost<.6][id])
+ }`);
+});
+test("Plongeon près de la ligne de fond et bonus de sauvetage", () => {
+  match(`
+ phase="play";team[0].x=49
+ Object.assign(ball,{x:237,y:320,vx:-375,vy:200,last:1})
+ startDive(team[0]);assert.ok(team[0].dive.line)
+ for(let j=0;j<180&&ball.last;j++)step(tick)
+ assert.equal(team[0].hit,"pass");assert.equal(team[0].flow,25)
+ `);
+});
+test("L’IA mémorise les frappes pendant un match et réinitialise sa lecture à la revanche", () => {
+  match(`
+ for(const level of [0,1,2,3]){
+ matchConfig.level=level;restart()
+ for(let n=0;n<6;n++)planAI(760,true,false,false,false)
+ assert.ok(stats.habits.short>.8)
+ const home=team[1].home
+ if(level)assert.ok(home<971)
+ setup(0)
+ for(let n=0;n<6;n++)planAI(1180,false,true,false,false)
+ assert.ok(stats.habits.spike>.8)
+ if(level)assert.ok(team[1].home>home)
+ restart()
+ assert.equal(stats.habits.spike,0)
+ }
+ `);
 });

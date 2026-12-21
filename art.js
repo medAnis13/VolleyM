@@ -46,7 +46,7 @@ function horizon() {
     }
   $("#coast").hidden = !gpu;
   if (!gpu) {
-    c.drawImage(bg, 0, 0, 1280, 720);
+    c.drawImage(painting(), 0, 0, 1280, 720);
     c.save();
     c.globalAlpha = daylight;
     const g = c.createLinearGradient(0, 0, 0, 720);
@@ -77,11 +77,12 @@ function horizon() {
     c.lineWidth = 1.6;
     c.stroke();
   }
-  for (let j = 0; j < 8; j++) {
-    const x = 490 + ((j * 53 + t * 9) % 300),
-      y = 404 + Math.sin(t * 1.6 + j) * 3 + j * 6;
-    line(x, y, x + 12 + 8 * Math.sin(t + j), y, "#fff7dd87", 1.3);
-  }
+  if (!matchConfig.venue || matchConfig.venue === 4)
+    for (let j = 0; j < 8; j++) {
+      const x = 490 + ((j * 53 + t * 9) % 300),
+        y = 404 + Math.sin(t * 1.6 + j) * 3 + j * 6;
+      line(x, y, x + 12 + 8 * Math.sin(t + j), y, "#fff7dd87", 1.3);
+    }
   c.restore();
 }
 function grass() {
@@ -109,11 +110,7 @@ function grass() {
   c.restore();
 }
 function portrait(el, i, expression) {
-  const key = expression + i * 8;
-  if (el.dataset.pose === String(key)) return;
-  el.dataset.pose = key;
-  el.style.backgroundPosition =
-    ((key % 4) * 100) / 3 + "% " + (Math.floor(key / 4) * 100) / 3 + "%";
+  faceAt(el, team[i].id, expression, i);
 }
 function expressions() {
   document.querySelectorAll(".team .portrait").forEach((el, i) => {
@@ -140,7 +137,7 @@ function card(end) {
   portrait($("#champion"), i, 6);
   const duration = Math.floor(stats.time);
   $("#numbers").innerHTML = [
-    ["Pouvoirs du vent", stats.wind],
+    ["Pouvoirs activés", stats.wind],
     ["Smashs parfaits", stats.perfect],
     ["Sauvetages héroïques", stats.hero],
     ["Plus long échange", stats.longest + " frappes"],
@@ -190,17 +187,24 @@ function summon() {
   const size = 280 + 105 * smooth(t);
   const x = clamp(shot.x - d * (158 - 147 * t), 170, 1110);
   const y = clamp(shot.y - 38, 202, 414);
-  c.drawImage(
-    guardians,
-    i * 627,
-    0,
-    626,
-    622,
-    x - size / 2,
-    y - size / 2,
-    size,
-    size,
-  );
+  const id = team[i].id,
+    tex = id < 4 ? guardians : sea,
+    dim = tex.width / 2;
+  if (tex.naturalWidth) {
+    c.translate(x, y);
+    if (id % 2 !== i) c.scale(-1, 1);
+    c.drawImage(
+      tex,
+      (id % 2) * dim,
+      id < 4 ? Math.floor(id / 2) * dim : 0,
+      dim - 1,
+      dim - 2,
+      -size / 2,
+      -size / 2,
+      size,
+      size,
+    );
+  }
   c.restore();
 }
 function cutIn() {
@@ -226,17 +230,20 @@ function cutIn() {
   c.lineTo(146, 41);
   c.lineTo(-180, 48);
   c.clip();
-  c.drawImage(
-    faces,
-    316 + shot.age * 20,
-    87 + i * 627,
-    263,
-    75,
-    -185,
-    -51,
-    370,
-    103,
-  );
+  const id = team[i].id;
+  if (Boolean(i) !== (id === 1)) c.scale(-1, 1);
+  if (id < 2 || portraits.naturalWidth)
+    c.drawImage(
+      id < 2 ? faces : portraits,
+      316 + shot.age * 20,
+      87 + (id < 2 ? id * 627 : (id - 2) * 313),
+      263,
+      75,
+      -185,
+      -51,
+      370,
+      103,
+    );
   c.restore();
 }
 function shadow(p) {
@@ -301,7 +308,7 @@ function stridePose(p) {
   );
   c.translate(-hip, -433);
   const paint = () =>
-    c.drawImage(runner, x, p.i * 444, 443, 442, 0, 0, 443, 442);
+    c.drawImage(runner, x, p.id * 444, 443, 442, 0, 0, 443, 442);
   const limbs = [];
   if (!planted)
     limbs.push([
@@ -310,7 +317,7 @@ function stridePose(p) {
       300,
       (t - 0.5) * 0.49,
     ]);
-  if (!p.i)
+  if (!p.id)
     limbs.push([
       "M100 0 H270 L286 83 L185 85 L100 105Z",
       255,

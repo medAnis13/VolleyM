@@ -45,6 +45,13 @@ for (const fallback of [false, true]) {
               netSheet,
               reactions,
               diveSheet,
+              arenas,
+              squad,
+              sea,
+              moon,
+              portraits,
+              saves,
+              renActions,
             ].map((s) => s.decode()),
           );
           render();
@@ -125,6 +132,66 @@ for (const fallback of [false, true]) {
           ]),
           ["serve", false, 0, 0, 0],
         );
+        await page.evaluate(() => render());
+        await action("#choose");
+        await action("#pool button:nth-child(5)");
+        await action(".duelist:last-child");
+        await action("#pool button:nth-child(3)");
+        await action("#level button:nth-child(4)");
+        await action("#venue button:nth-child(6)");
+        await action("#play");
+        await page.waitForFunction(
+          () => document.activeElement === canvas,
+          null,
+          { polling: 50 },
+        );
+        assert.deepEqual(
+          await page.evaluate(() => {
+            render();
+            return [
+              hero(team[0]).name,
+              hero(team[1]).name,
+              matchConfig.venue,
+              matchConfig.level,
+              window.picking,
+              paused,
+            ];
+          }),
+          ["Mio", "Daichi", 5, 3, false, false],
+        );
+        await page.evaluate(() => {
+          for (let id = 0; id < 6; id++) {
+            Object.assign(matchConfig, {
+              venue: id,
+              picks: [id, (id + 1) % 6],
+            });
+            restart();
+            syncTeams();
+            render();
+            phase = "play";
+            weather = 1;
+            rally = 15;
+            for (const p of team) {
+              p.flowTime = 5;
+              p.guard = true;
+              p.h = 105;
+            }
+            render();
+            music();
+            for (const p of team) {
+              p.h = 0;
+              p.guard = false;
+              p.dive = { time: 0.12, slide: 0.3, recovery: 0, dir: facing(p) };
+            }
+            render();
+            point(0);
+            for (const p of team) {
+              p.dive = null;
+              p.reaction = 0.4;
+            }
+            render();
+          }
+        });
         assert.deepEqual(errors, []);
       } finally {
         await browser.close();
