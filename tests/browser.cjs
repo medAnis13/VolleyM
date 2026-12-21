@@ -40,18 +40,12 @@ for (const fallback of [false, true]) {
               bg,
               sheet,
               faces,
-              runner,
               guardians,
-              netSheet,
-              reactions,
-              diveSheet,
               arenas,
               squad,
               sea,
               moon,
               portraits,
-              saves,
-              renActions,
             ].map((s) => s.decode()),
           );
           render();
@@ -83,7 +77,8 @@ for (const fallback of [false, true]) {
           court();
           const stable = before === c.getTransform().toString();
           for (let i = 0; i < 4; i++) {
-            team[0].stride = (i * Math.PI) / 2;
+            team[0].motion.cycle = i / 4;
+            team[0].motion.pace = 1;
             team[0].run = 205;
             rally = [0, 5, 9, 14][i];
             weather = strength();
@@ -182,11 +177,13 @@ for (const fallback of [false, true]) {
               p.h = 0;
               p.guard = false;
               p.dive = { time: 0.12, slide: 0.3, recovery: 0, dir: facing(p) };
+              advanceMotion(p, tick);
             }
             render();
             point(0);
             for (const p of team) {
               p.dive = null;
+              advanceMotion(p, tick);
               p.reaction = 0.4;
             }
             render();

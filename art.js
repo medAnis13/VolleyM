@@ -283,50 +283,6 @@ document.querySelector("#album").onclick = () => {
   $("#gallery").hidden = false;
   $("#album").textContent = "Retour aux commandes";
 };
-const runner = new Image();
-runner.src = "run.png";
-// Four key poses, with the pelvis as root. The passing foot pivots under the hip.
-function stridePose(p) {
-  const phase = (p.stride * 2) / Math.PI,
-    frame = Math.floor(phase) % 4;
-  const t = phase % 1,
-    swing = Math.sin(t * Math.PI);
-  const x = [0, 444, 887, 1331][frame],
-    hip = [231, 209, 231, 211][frame];
-  const planted = frame % 2;
-  const speed = clamp(Math.abs(p.run) / 410, 0.35, 1);
-  c.save();
-  c.translate(p.x, floor - (planted ? 0 : 6 * swing));
-  c.scale(facing(p) * 0.39, 0.39);
-  c.transform(
-    1,
-    0,
-    -0.045 * speed * Math.cos(phase * Math.PI),
-    1 - 0.025 * swing,
-    0,
-    0,
-  );
-  c.translate(-hip, -433);
-  const paint = () =>
-    c.drawImage(runner, x, p.id * 444, 443, 442, 0, 0, 443, 442);
-  const limbs = [];
-  if (!planted)
-    limbs.push([
-      "M0 245 H179 L212 288 L130 442 H0Z",
-      164,
-      300,
-      (t - 0.5) * 0.49,
-    ]);
-  if (!p.id)
-    limbs.push([
-      "M100 0 H270 L286 83 L185 85 L100 105Z",
-      255,
-      61,
-      0.13 * Math.sin(clock * 15) + 0.09 * weather,
-    ]);
-  drawJointed(paint, 0, 443, 442, ...limbs);
-  c.restore();
-}
 // Avoid a prolonged frame-rate drop on software WebGL or thermally limited devices.
 let slowFrames = 0;
 function budgetFrame(dt) {

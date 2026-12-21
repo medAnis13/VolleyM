@@ -194,128 +194,6 @@ $("#play").onclick = () => {
   syncTeams();
 };
 syncTeams();
-const saves = asset("saves.png"),
-  renActions = asset("ren.png");
-function specialPose(p) {
-  const id = p.id,
-    n = id - 2,
-    ren = id === 1;
-  const block = p.h && (p.guard || p.hit === "block"),
-    tip = p.h && (p.tip || p.hit === "tip");
-  const slide =
-    p.dive &&
-    p.dive.time <= p.dive.slide &&
-    (!p.dive.recovery || p.dive.recovery > 0.14);
-  const win =
-    phase === "point" && p.reaction > 0 && p.i === server && delay > 0.53;
-  if (!id || (ren && !block && !slide && !tip)) return false;
-  const a = ren ? renActions : saves;
-  if (!a.naturalWidth || !squad.naturalWidth) return false;
-  const dir = slide ? p.dive.dir : facing(p);
-  oval(p.x, floor, 56, 7, "#30233c52");
-  c.save();
-  c.translate(p.x, floor - p.h);
-  c.scale(dir, 1);
-  if (slide) {
-    const y = ren ? 0 : n * 311;
-    c.translate(0, -diveLift(p.dive));
-    c.rotate(-0.08 * smooth((p.dive.time - 0.08) / 0.22));
-    if (ren) c.drawImage(a, 0, 238, 960, 332, -124, -65, 252, 89);
-    else c.drawImage(a, 0, y + 64, 544, 214, -132, -55, 258, 101);
-  } else if (block) {
-    if (ren) c.drawImage(a, 981, 0, 425, 721, -53, -222, 130, 222);
-    else c.drawImage(a, 552, n * 311, 240, 307, -83, -220, 168, 220);
-  } else if (ren && tip)
-    c.drawImage(a, 1460, 0, 560, 607, -110, -201, 190, 204);
-  else if (win) {
-    c.translate(
-      0,
-      -(reduced ? 0 : 18 * Math.sin(Math.min(1, p.reaction * 2) * Math.PI)),
-    );
-    c.drawImage(a, 908, n * 311 + 5, 220, 305, -63, -178, 128, 178);
-  } else {
-    const base = [324, 634, 935, 1245][n],
-      top = [0, 325, 636, 938][n],
-      h = base - top;
-    const hold =
-      (phase === "serve" || (phase === "toss" && !ball.jumpServe)) &&
-      p.i === server;
-    const pass = hold || p.reach || p.hit === "pass";
-    const running = Math.abs(p.run) > 54 && !p.h && !pass;
-    const rhythm = Math.sin(p.stride * [0.86, 1.18, 0.98, 1.06][n]);
-    if (p.h) {
-      const y = [0, 321, 619, 926][n],
-        w = 287;
-      const paint = () => c.drawImage(squad, 974, y, w, 296, 0, 0, w, 296);
-      const ang = tip ? 0.1 : armAngle(p);
-      c.translate(-112, -207);
-      c.scale(0.66, 0.7);
-      const pivot = n < 2 ? 172 : 160;
-      drawJointed(
-        paint,
-        0,
-        w,
-        296,
-        ["M145 75 L172 48 L230 0 H286 V84 H180 L160 97Z", pivot, 78, ang],
-        [
-          "M0 178 H85 L132 230 L100 294 H0Z",
-          110,
-          242,
-          [0.08, 0.23, 0.17, 0.13][n] * Math.sin(p.h * 0.03),
-        ],
-      );
-    } else if (pass) {
-      const ax = [905, 904, 899, 900][n],
-        ay = [216, 530, 826, 1138][n];
-      const hand = joints(p)[1],
-        blend = hold
-          ? phase === "serve"
-            ? 0
-            : smooth((0.32 - delay) / 0.26)
-          : 1;
-      const X = 42 + blend * ((hand[0] - p.x) * dir - 42);
-      const Y = -80 * idleStretch(p) * (1 - blend) + blend * (hand[1] - floor);
-      c.translate(X, Y);
-      const sy = -Y / (base - ay);
-      c.scale(0.55, sy);
-      c.drawImage(squad, 585, top, 352, h, 585 - ax, top - ay, 352, h);
-    } else if (running) {
-      c.translate(-92, -174 - 5 * rhythm * rhythm);
-      c.scale(0.56, 0.56);
-      const paint = () => c.drawImage(squad, 265, top, 317, h, 0, 0, 317, h);
-      drawJointed(
-        paint,
-        0,
-        317,
-        h,
-        ["M0 200 H132 L145 237 L92 325 H0Z", 113, 237, -0.34 * (1 + rhythm)],
-        ["M190 202 H316 V324 H206 L189 280Z", 254, 220, 0.25 * (1 + rhythm)],
-        ["M70 0 H189 L175 98 L100 160 H42Z", 166, 93, 0.25 * rhythm],
-      );
-    } else {
-      const bow =
-        phase === "point" && p.reaction > 0 && p.i !== server
-          ? Math.sin(Math.min(1, p.reaction / (p.reaction + delay)) * Math.PI)
-          : 0;
-      c.scale(
-        0.562,
-        0.57 *
-          idleStretch(p) *
-          (1 - 0.18 * bow - 0.11 * Math.sin((p.land / 0.16) * Math.PI)),
-      );
-      c.translate(-133, -h);
-      const paint = () => c.drawImage(squad, 0, top, 256, h, 0, 0, 256, h);
-      drawJointed(paint, 0, 256, h, [
-        "M5 0 H250 V120 L194 93 L159 67 L100 121 H5Z",
-        181,
-        70,
-        p.gaze * 0.16,
-      ]);
-    }
-  }
-  c.restore();
-  return true;
-}
 function elementFX(p) {
   const id = p.id,
     x = p.x,
@@ -465,16 +343,7 @@ function weatherFX() {
 }
 
 // Start rendering only when all character renderers are registered.
-Promise.all([
-  sheet.decode(),
-  squad.decode(),
-  saves.decode(),
-  renActions.decode(),
-  bg.decode(),
-  diveSheet.decode(),
-  reactions.decode(),
-  netSheet.decode(),
-]).then(() => {
+Promise.all([sheet.decode(), squad.decode(), bg.decode()]).then(() => {
   if (typeof prepareArt === "function") prepareArt();
   requestAnimationFrame(loop);
 });

@@ -73,6 +73,12 @@ Chaque renvoi fait progresser l’échange. Le service ne compte pas. La vitesse
 
 Les smashs et les pouvoirs déclenchent un zoom qui suit le ballon. Pour désactiver les zooms et alléger les effets, active la réduction des animations dans ton système puis recharge le jeu. Canvas affiche une sphère en rotation avec un éclairage fixe et une ombre au sol.
 
+## Animation des joueurs
+
+Les six joueurs utilisent le même squelette animé dans `motion.js`. Les appuis dépendent de la distance parcourue, y compris en marche arrière. Le bassin descend avant l’impulsion et à la réception du saut. La tête suit le ballon, les cheveux et le maillot réagissent avec un léger retard. Les bras et les jambes utilisent la cinématique inverse pour relier les épaules et le bassin aux mains et aux pieds.
+
+Les poses avancent au pas fixe de la simulation. La pause et les ralentis gardent les joueurs synchronisés avec le ballon. Les mains rejoignent les coordonnées de collision calculées par `joints()` dans `game.js`. Les dessins du visage, du maillot et des chaussures viennent de `players.png` et `squad.png`.
+
 ## Direction artistique
 
 - La lumière progresse avec le total des points, de l’après-midi au crépuscule. La tempête se superpose à ce cycle pendant les longs échanges.

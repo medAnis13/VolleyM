@@ -2,13 +2,7 @@ const $ = (s) => document.querySelector(s),
   canvas = $("#game"),
   c = canvas.getContext("2d");
 const bg = new Image(),
-  sheet = new Image(),
-  diveSheet = new Image(),
-  reactions = new Image(),
-  netSheet = new Image();
-netSheet.src = "net.png";
-reactions.src = "reactions.png";
-diveSheet.src = "dive.png";
+  sheet = new Image();
 bg.src = "coast.png";
 sheet.src = "players.png";
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v)),
@@ -17,6 +11,7 @@ const floor = 610,
   gravity = 930,
   colors = ["#45ffeb", "#ff7135"];
 const player = (i) => ({
+  motion: motionState(),
   id: matchConfig.picks[i],
   flow: 0,
   flowTime: 0,
@@ -41,7 +36,6 @@ const player = (i) => ({
   pose: 0,
   run: 0,
   v: 0,
-  stride: 0,
   brake: 0,
   gaze: 0,
   until: 1,
@@ -320,31 +314,6 @@ function blockStep(p) {
     p.vy = clamp((floor - 204 - y) / t + 0.5 * jumpG * t, 380, 790);
   }
 }
-function drawNetPlay(p) {
-  const block = p.guard || p.hit === "block";
-  if (!p.h || (!block && !p.tip && p.hit !== "tip")) return false;
-  oval(p.x - 10, floor, 48, 6, "#53332766");
-  c.save();
-  c.translate(p.x, floor - p.h);
-  c.scale(facing(p), 1);
-  if (block) {
-    c.scale(0.187, 0.187);
-    c.drawImage(netSheet, 0, 0, 582, 1230, -304, -1208, 582, 1230);
-  } else {
-    c.scale(0.197, 0.197);
-    c.translate(0, Math.max(0, 42 - p.h) * 5);
-    c.translate(0, -620);
-    c.rotate(
-      p.hit === "tip"
-        ? 0.22 * smooth((0.27 - p.pose) / 0.26)
-        : -0.28 * smooth(p.until / 0.22),
-    );
-    c.drawImage(netSheet, 600, 0, 654, 950, -300, -515, 654, 950);
-  }
-  c.restore();
-  return true;
-}
-
 function setup(i) {
   rally = 0;
   elapsed = aftermath = heartbeat = weather = 0;
@@ -769,7 +738,7 @@ function moveDive(p, dt, receiving) {
     p.reach = false;
     if (!d.recovery) {
       p.dive = null;
-      p.land = 0.12;
+      p.land = 0.16;
       p.v = 0;
       p.run = 0;
     }
@@ -785,7 +754,6 @@ function moveDive(p, dt, receiving) {
   p.v = approach(p.v, clamp(speed, -1450, 1450), 23000 * dt);
   p.x = clamp(p.x + p.v * dt, p.i ? 696 : 35, p.i ? 1245 : 584);
   p.run = p.v;
-  p.stride += (Math.abs(p.v) * dt) / 31;
   p.reach = d.time <= 0.15;
   if (!runup && Math.random() < dt * 57) {
     particles.push({
@@ -798,59 +766,6 @@ function moveDive(p, dt, receiving) {
     });
   }
 }
-function drawDive(p) {
-  const d = p.dive;
-  const slide = d.time <= d.slide;
-  if (!slide && !d.recovery) return false;
-  const elapsed = 0.44 - d.recovery;
-  const frame = d.recovery
-    ? elapsed < 0.075
-      ? 1
-      : elapsed < 0.25
-        ? 2
-        : 3
-    : d.time > 0.15
-      ? 0
-      : 1;
-  const [x, y, w, h, hip, base] = [
-    [0, 0, 675, 500, 304, 479],
-    [744, 0, 792, 380, 1120, 350],
-    [0, 630, 752, 335, 316, 919],
-    [850, 512, 535, 453, 1090, 940],
-  ][frame];
-  const lift =
-    frame === 1
-      ? d.recovery
-        ? 12 * (1 - elapsed / 0.075)
-        : diveLift(d)
-      : frame === 0
-        ? 10 * smooth((0.27 - d.time) / 0.12)
-        : 0;
-  oval(p.x, floor, frame === 3 ? 63 : 101, 7, "#502b2759");
-  c.save();
-  c.translate(p.x, floor - lift);
-  c.scale(d.dir, 1);
-  if (frame !== 3) {
-    c.globalAlpha = d.recovery ? d.recovery / 0.44 : 0.95;
-    for (let j = 0; j < 4; j++) {
-      const tail = -115 - 24 * j + 16 * Math.sin(clock * 22 + j);
-      line(
-        tail,
-        -7 - j * 9,
-        -42,
-        -5 - j * 7,
-        j % 2 ? "#fff4c8" : "#55ffef",
-        3 - j * 0.45,
-      );
-    }
-    c.globalAlpha = 1;
-  }
-  c.scale(0.3, 0.3);
-  c.drawImage(diveSheet, x, y, w, h, x - hip, y - base, w, h);
-  c.restore();
-  return true;
-}
-
 function move(p, dt, receiving) {
   const ai = p.i;
   p.swing = Math.max(0, p.swing - dt);
@@ -930,16 +845,12 @@ function move(p, dt, receiving) {
   );
   const old = p.x;
   p.x = clamp(p.x + dt * p.v, ai ? 696 : 35, ai ? 1245 : 584);
-  const previous = p.run,
-    stepIndex = Math.floor(p.stride / Math.PI);
+  const previous = p.run;
   p.run = (p.x - old) / dt;
   if (!p.h && Math.abs(previous) > 54 && Math.abs(p.run) <= 54) {
     p.brake = 0.16;
     ensemble?.effect("shoe");
   }
-  p.stride += Math.abs(p.x - old) / 31;
-  if (!p.h && Math.floor(p.stride / Math.PI) !== stepIndex)
-    ensemble?.effect("shoe");
   p.reach = !!(
     ready &&
     !p.h &&
@@ -1240,6 +1151,7 @@ function step(dt) {
   if (plan && !team[0].swing && plan.time > 0 && plan.time < 0.14) dt *= 0.38;
   dt *= 1 + intensity() * 0.18;
   clock += dt;
+  for (const p of team) advanceMotion(p, dt);
   if (impact) impact.age += dt;
   for (const a of particles) {
     a.life -= dt;
@@ -1463,346 +1375,14 @@ function court() {
       line(x - w / 2, h, x + w / 2, h, "#ffcb48", 6);
   }
 }
-function drawJointed(paint, x, width, height, ...parts) {
-  const rest = new Path2D();
-  rest.rect(x, 0, width, height);
-  const masks = parts.map(([path]) => new Path2D(path));
-  for (const mask of masks) rest.addPath(mask);
-  c.save();
-  c.clip(rest, "evenodd");
-  paint();
-  c.restore();
-  parts.forEach(([, px, py, a], j) => {
-    c.save();
-    c.translate(px, py);
-    c.rotate(a);
-    c.translate(-px, -py);
-    c.clip(masks[j]);
-    paint();
-    c.restore();
-  });
-}
-// The reaction starts on landing, including after a diving save.
-function drawReaction(p) {
-  const win = p.i === server;
-  const t = clamp(p.reaction / (p.reaction + delay), 0, 1);
-  const peak = win ? t > 0.16 && t < 0.84 : t > 0.24 && t < 0.8;
-  const col = (win ? 0 : 2) + Number(peak);
-  const anchor = [184, 558, 931, 1321][col];
-  const row = p.id ? 511 : 0;
-  const base = p.i ? 498 : 500;
-  const rise = smooth((t - 0.05) / 0.21);
-  const settle = smooth((t - 0.72) / 0.22);
-  const gesture = rise - settle;
-  const hop = clamp((t - 0.16) / 0.34, 0, 1);
-  const lift =
-    win && !reduced
-      ? 4 * hop * (1 - hop) * (stats.streak >= 3 ? 30 : p.i ? 21 : 15)
-      : 0;
-  oval(p.x - 10, floor, 60 - lift * 0.55, 8, "#6b392e55");
-  oval(p.x, floor, 40 - lift * 0.4, 5, "#54243455");
-  c.save();
-  c.translate(p.x, floor - lift);
-  c.scale(facing(p) * 0.396, 0.396);
-  if (!reduced) {
-    if (win) {
-      const bend =
-        Math.sin(Math.PI * clamp(t / 0.16, 0, 1)) +
-        0.58 * Math.sin(Math.PI * clamp((t - 0.5) / 0.14, 0, 1));
-      c.scale(1, 1 - 0.085 * bend);
-    } else {
-      // Lower the shoulders and breathe out while the feet stay planted.
-      const slump = smooth(t / 0.46) - smooth((t - 0.63) / 0.37);
-      c.scale(1, 1 - (rally >= 9 ? 0.18 : 0.095) * slump);
-    }
-  }
-  c.translate(-anchor, -base);
-  const draw = () =>
-    c.drawImage(reactions, 384 * col, row, 384, 507, 384 * col, 0, 384, 507);
-  if (peak && !reduced) {
-    if (win) {
-      const angle =
-        1.2 * (1 - gesture) -
-        0.09 * Math.sin(Math.PI * clamp((t - 0.26) / 0.17, 0, 1));
-      drawJointed(draw, 384, 384, 507, [
-        "M599 10 L622 0 H699 V132 L622 126 Q583 133 599 99Z",
-        605,
-        118,
-        angle,
-      ]);
-    } else {
-      const bow = 0.18 * Math.sin((Math.PI * (t - 0.24)) / 0.56);
-      drawJointed(draw, 1152, 384, 507, [
-        "M1270 100 H1500 V244 L1405 224 L1378 166 L1260 184Z",
-        1387,
-        186,
-        bow,
-      ]);
-    }
-  } else draw();
-  c.restore();
-  if (win && !reduced) {
-    const pulse = clamp((t - 0.22) / 0.42, 0, 1);
-    c.save();
-    c.globalAlpha = Math.sin(Math.PI * pulse);
-    for (let j = 0; j < 5; j++) {
-      const a = -2.7 + j * 0.57;
-      const x = p.x + facing(p) * (39 + Math.cos(a) * (21 + 29 * pulse)),
-        y = floor - 198 - lift + Math.sin(a) * (20 + 20 * pulse);
-      line(
-        x,
-        y,
-        x + facing(p) * Math.cos(a) * 10,
-        y + Math.sin(a) * 10,
-        j % 2 ? "#fff" : "#ffda54",
-        3,
-      );
-    }
-    c.restore();
-  }
-}
-// The unmirrored sheet shows Sora winding up with her right elbow back.
-// Keep the guide arm behind the body and drive the open hand to the collision segment.
 function rightArm(a) {
   const reach = smooth((a + 0.94) / 0.77);
   const wx = 1374 + 88 * Math.cos(a) + 69 * Math.sin(a),
     wy = 120 + 88 * Math.sin(a) - 69 * Math.cos(a);
-  const ex = 1217 + (wx - 1144) * reach * 0.57,
-    ey = 190 + (wy - 221) * reach * 0.55 - 75 * Math.sin(reach * Math.PI);
+
   const hx = 1250 + (wx - 1250) * reach,
     hy = 134 + (wy - 134) * reach;
-  return { reach, ex, ey, hx, hy };
-}
-function soraSpike(p, paint) {
-  const a = armAngle(p),
-    { reach, ex, ey, hx, hy } = rightArm(a);
-  const guide = new Path2D(
-    "M1336 122 L1344 96 L1380 0 H1530 V133 L1390 139 L1376 154Z",
-  );
-  const bent = new Path2D(
-    "M1182 112 L1281 112 L1279 137 L1311 143 L1309 169 L1270 202 L1182 220Z",
-  );
-  const leg = new Path2D(
-    "M1182 240 H1272 L1351 352 Q1352 392 1329 401 L1182 398Z",
-  );
-  function part(mask, x, y, angle) {
-    c.save();
-    c.translate(x, y);
-    c.rotate(angle);
-    c.translate(-x, -y);
-    c.clip(mask);
-    paint();
-    c.restore();
-  }
-  oval(1360, 133, 25, 20, "#d8d5ea");
-  part(guide, 1368, 125, 1.48 * reach);
-  part(leg, 1327, 366, 0.16 * Math.sin(p.h * 0.024));
-  const body = new Path2D();
-  body.rect(1181, 0, 349, 504);
-  for (const mask of [guide, bent, leg]) body.addPath(mask);
-  c.save();
-  c.clip(body, "evenodd");
-  paint();
-  c.restore();
-  c.save();
-  c.lineCap = "round";
-  for (const [color, d] of [
-    ["#391d2b", 3],
-    ["#d88955", 0],
-    ["#ffcd95", -7],
-  ]) {
-    line(1294, 160, ex, ey, color, 29 + d);
-    line(ex, ey, hx, hy, color, 23 + d);
-  }
-  c.translate(hx, hy);
-  c.rotate(a);
-  c.translate(-1462, -51);
-  c.clip(new Path2D("M1444 52 L1461 27 L1528 4 V58 L1454 68Z"));
-  paint();
-  c.restore();
-  c.save();
-  c.translate(1294, 160);
-  c.rotate(Math.atan2(ey - 160, ex - 1294) - Math.PI);
-  c.fillStyle = "#ede9f4";
-  c.strokeStyle = "#392b42";
-  c.lineWidth = 2;
-  const sleeve = new Path2D("M14 -15 Q-6 -37 -46 -19 L-40 20 Q-3 28 12 13Z");
-  c.fill(sleeve);
-  c.stroke(sleeve);
-  c.fillStyle = "#bcb6d2";
-  c.fill(new Path2D("M-41 18 L-43 3 L-20 9 L-32 0 L10 12 Q-3 25 -41 18"));
-  c.restore();
-}
-function athlete(p) {
-  if (specialPose(p)) return;
-  if (phase === "point" && p.reaction > 0) {
-    if (team[server].score < 7 || delay > 0.55) return drawReaction(p);
-    c.save();
-    c.translate(p.x, floor);
-    c.scale(facing(p) * scale, scale);
-    const bow = Math.sin((Math.PI * delay) / 0.55);
-    c.transform(1, 0, -0.24 * bow, 1 - 0.23 * bow, 0, 0);
-    c.drawImage(sheet, 18, p.id * 512, 309, 504, -158, -496, 309, 504);
-    c.restore();
-    return;
-  }
-  if (drawNetPlay(p)) return;
-  if (p.dive && drawDive(p)) return;
-  const i = p.i,
-    s = p.dive?.dir ?? facing(p);
-  const running = Math.abs(p.run) > 54,
-    air = p.h > 0;
-  const frame = air ? 3 : p.hit === "pass" || p.reach ? 2 : running ? 1 : 0;
-  const [x, width, anchor] = [
-    [18, 309, 176],
-    [338, 383, 531],
-    [722, 417, 926],
-    [1181, 349, 1354],
-  ][frame];
-  oval(p.x - 15, floor, 72 - p.h * 0.1, 9, "#6b392e55");
-  if (frame === 1 && runner.naturalWidth) return stridePose(p);
-  oval(p.x, floor, 48, 5, "#54243455");
-  c.save();
-  c.translate(p.x, floor - p.h);
-  if (!reduced && impact?.repel && ball.last === i && impact.age < 0.26) {
-    const kick = Math.sin((Math.PI * impact.age) / 0.26);
-    c.transform(1, 0, s * 0.1 * kick, 1 - 0.08 * kick, 0, 0);
-  }
-  if (frame === 0 && p.brake)
-    c.transform(
-      1,
-      0,
-      -s * 0.095 * Math.sin((Math.PI * p.brake) / 0.16),
-      1,
-      0,
-      0,
-    );
-  c.scale(s * scale, scale);
-  const cycle = Math.sin(p.stride);
-  if (frame === 1)
-    c.transform(
-      1,
-      0,
-      -0.055 * Math.cos(p.stride),
-      1 - 0.035 * Math.abs(cycle),
-      0,
-      0,
-    );
-  if (frame === 0)
-    c.scale(1, idleStretch(p) - 0.12 * Math.sin((Math.PI * p.land) / 0.16));
-  if (frame === 1) {
-    const angle = -0.23 * (cycle + 1);
-    const foot = 305 - 137 * Math.sin(angle) + 175 * Math.cos(angle);
-    c.translate(0, 491 - foot - 8 * (1 - cycle * cycle));
-  }
-  if (frame === 3 && p.h < 40) c.translate(0, 89 * (1 - smooth(p.h / 40)));
-  if (frame === 0 && (p.approach || p.crouch)) {
-    const remaining = p.approach ? p.approach.left : p.crouch;
-    c.scale(1, 1 - 0.095 * smooth(1 - remaining / 0.095));
-  }
-  c.translate(-anchor, -496);
-  const dy = p.id ? 512 : 0;
-  // Clip the moving limb at its joint. Draw the sleeve over the pivot.
-  function paint() {
-    c.drawImage(sheet, x, dy, width, 504, x, 0, width, 504);
-  }
-  const articulated = (...parts) => drawJointed(paint, x, width, 504, ...parts);
-  if (frame === 3 && !p.guard && !p.tip) {
-    // Pivot the torso around the striking shoulder. Preserve the palm's contact frame.
-    const twist = 0.085 * smooth((p.until - 0.08) / 0.12) * smooth(p.h / 115);
-    if (!p.follow) {
-      c.translate(1374, 120);
-      c.rotate(twist);
-      c.translate(-1374, -120);
-    }
-  }
-  if (frame === 3 && !p.id) soraSpike(p, paint);
-  else if (frame === 3) {
-    articulated(
-      [
-        "M1352 103 L1340 0 H1530 V141 L1396 135 Q1360 153 1352 103Z",
-        1374,
-        120,
-        armAngle(p),
-      ],
-      [
-        "M1182 240 H1272 L1351 352 Q1352 392 1329 401 L1182 398Z",
-        1327,
-        366,
-        0.16 * Math.sin(p.h * 0.024),
-      ],
-    );
-  } else if (frame === 2) {
-    articulated([
-      "M993 272 L1019 246 L1060 230 L1139 289 V390 H1081 L1013 300Z",
-      1024,
-      280,
-      armAngle(p),
-    ]);
-  } else if (frame === 1) {
-    articulated(
-      [
-        "M480 255 L547 295 L471 386 L441 500 H339 V365 L439 353Z",
-        506,
-        305,
-        -0.23 * (cycle + 1),
-      ],
-      [
-        "M566 375 L611 319 Q636 303 662 343 L625 391 L598 461 H494 V412Z",
-        634,
-        338,
-        -0.39 * (cycle + 1) + 0.09 * Math.cos(p.stride),
-      ],
-      [
-        "M380 118 H561 L542 185 L525 200 L454 249 H380Z",
-        541,
-        162,
-        -0.23 * (cycle + 1),
-      ],
-    );
-  } else {
-    const look = p.gaze * 0.26;
-    c.save();
-    const neck = new Path2D(
-      "M107 48 H312 V201 L266 213 L218 172 L199 147 H107Z",
-    );
-    const rest = new Path2D();
-    rest.rect(18, 0, 309, 504);
-    rest.addPath(neck);
-    c.clip(rest, "evenodd");
-    const flutter =
-      (reduced ? 0 : 0.044 + 0.08 * weather + (ball.magic ? 0.06 : 0)) *
-      Math.sin(clock * 8 + i);
-    articulated([
-      "M102 199 L143 215 L129 245 L145 261 L102 263Z",
-      139,
-      230,
-      flutter,
-    ]);
-    c.restore();
-    c.save();
-    c.translate(238, 176);
-    c.rotate(look);
-    c.translate(-238, -176);
-    c.save();
-    c.clip(neck);
-    if (!p.id)
-      articulated([
-        "M110 76 H195 L214 129 L183 154 H110Z",
-        190,
-        130,
-        (0.08 + 0.14 * weather) * Math.sin(clock * 6),
-      ]);
-    else paint();
-    c.restore();
-    if ((clock + p.i * 1.35) % 3.52 < 0.11) {
-      const y = i ? 130 : 131;
-      oval(264, y, 8, 6, "#efb182");
-      line(257, y, 270, y + 1, "#432132", 2.5);
-    }
-    c.restore();
-  }
-  c.restore();
+  return { hx, hy };
 }
 function serveLabel(p) {
   const i = p.i;
@@ -2271,11 +1851,6 @@ function render() {
   for (const p of team) {
     shadow(p);
     c.save();
-    if (weather > 0.3 || ball.magic || daylight > 0.3) {
-      c.shadowColor = weather > 0.3 || ball.magic ? colors[p.i] : "#ffd694";
-      c.shadowBlur = 6 + weather * 6;
-      c.shadowOffsetX = daylight * 3;
-    }
     athlete(p);
     serveLabel(p);
     c.restore();

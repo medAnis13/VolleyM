@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const source = ["duel.js", "game.js"]
+const source = ["duel.js", "motion.js", "game.js"]
   .map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8"))
   .join("\n");
 
@@ -517,6 +517,70 @@ test("L’IA mémorise les frappes pendant un match et réinitialise sa lecture 
  if(level)assert.ok(team[1].home>home)
  restart()
  assert.equal(stats.habits.spike,0)
+ }
+ `);
+});
+test("Le pied en appui reste fixe sur le terrain dans les deux sens", () => {
+  match(`
+ for(const i of [0,1])for(const direction of [-1,1]){
+ const p=team[i];p.run=direction*410
+ Object.assign(p.motion,{cycle:.2,pace:1,velocity:p.run*facing(p)/460})
+ const x=()=>p.x+facing(p)*skeleton(p).legs[0].foot[0]
+ const planted=x()
+ for(let n=0;n<18;n++){
+ p.x+=p.run*tick;advanceMotion(p,tick)
+ assert.ok(Math.abs(x()-planted)<.001)
+ }
+ }`);
+});
+test("La main visible suit la zone de contact des six smashs et manchettes", () => {
+  match(`
+ for(let id=0;id<6;id++)for(const key of ["z","a"]){
+ matchConfig.picks=[id,(id+1)%6]
+ restart();setup(1);serve();simulate(.42);press(key)
+ const p=team[0]
+ for(let j=0;j<600&&ball.last;j++)step(tick)
+ assert.equal(p.hit,key==="z"?"spike":"pass")
+ const hand=skeleton(p).arms[1].hand
+ const [x,y]=joints(p)[1]
+ assert.ok(Math.hypot(p.x+hand[0]-x,floor-p.h+hand[1]-y)<.1)
+ }`);
+});
+test("La pose ne dépend ni du rendu ni de la fréquence de l’écran", () => {
+  match(`
+ const snapshots=[]
+ for(const fps of [30,60,120]){
+ restart();clock=0;accumulator=0;setup(1);serve()
+ for(let i=0;i<fps*.5;i++)simulate(1/fps)
+ press("z")
+ for(let i=0;i<fps;i++)simulate(1/fps)
+ const p=team[0],a=skeleton(p)
+ assert.equal(JSON.stringify(a),JSON.stringify(skeleton(p)))
+ snapshots.push(a)
+ }
+ for(const s of snapshots.slice(1))assert.ok(Math.abs(s.hip[1]-snapshots[0].hip[1])<.2)
+ `);
+});
+test("Le plongeon des deux côtés se termine en appui sans traverser le sol", () => {
+  match(`
+ for(const dir of [-1,1]){
+ restart();phase="play"
+ const p=team[0];p.x=dir>0?85:540
+ Object.assign(ball,{x:dir>0?746:355,y:dir>0?240:300,vx:dir>0?-400:-480,vy:180,last:1})
+ startDive(p)
+ for(let j=0;j<330;j++){
+ step(tick)
+ const s=skeleton(p)
+ for(const leg of s.legs){
+ assert.ok(leg.foot[1]+12*Math.cos(leg.angle)+26*Math.sin(leg.angle)<=.001)
+ }
+ if(p.hit==="pass"&&p.pose===.27){
+ const hand=s.arms[1].hand
+ assert.ok(Math.abs(p.x+hand[0]*s.facingDive-joints(p)[1][0])<.1)
+ }
+ }
+ assert.equal(p.dive,null)
+ assert.equal(p.motion.slide,0)
  }
  `);
 });
